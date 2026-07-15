@@ -1,0 +1,5 @@
+# Common Config Profiles and Derived Effective Configuration
+
+Claude, Codex, and Gemini each own an independent collection of named common-config profiles. A provider stores its base configuration plus either a stable profile ID or no profile; the live harness receives a derived effective configuration in which objects merge recursively and profile scalars and arrays replace base values. Credentials, endpoints, provider definitions, and Codex menu mappings are never profile-owned, while explicitly authored runtime-model fields may override the base.
+
+Detaching a profile first materializes the current effective configuration into the provider base and then clears the reference, so disabling shared configuration cannot make live settings disappear. Profile edits and reference changes are all-or-nothing with the current provider's live harness write; inactive providers derive the new result on their next switch. This preserves sharing without storing a second mutable copy of each effective configuration.
