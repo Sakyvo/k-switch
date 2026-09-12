@@ -29,7 +29,7 @@ Replace database-backed prompt profiles with a single-file editor for each alrea
 7. As a Codex user, I want Lite's generated menu catalog to use a Lite-owned filename, so that official CC Switch cannot overwrite it merely by managing its own catalog.
 8. As a WebDAV user, I want Lite cloud snapshots in a Lite-owned namespace, so that they cannot replace official CC Switch snapshots.
 9. As a proxy user, I want Lite's default proxy to use port 15731, so that it does not collide with the upstream default port 15721.
-10. As a desktop user, I want the Lite icon to preserve the upstream geometry while changing the upper-left and lower-left blue regions to red, so that I can distinguish the applications without losing recognition.
+10. As a desktop user, I want the Lite icon to use the approved Lite brand icon (a red/orange/amber starburst), so that I can distinguish the applications at a glance.
 11. As a macOS user, I want the status-bar icon to remain a valid monochrome template, so that it follows platform behavior even though color cannot distinguish it there.
 12. As a user, I want the tray tooltip and visible product text to say CC Switch Lite, so that the running application is unambiguous.
 13. As a security-conscious user, I want automatic updates disabled until Lite owns a release endpoint and signing key, so that it never consumes upstream binaries under the Lite identity.
@@ -174,6 +174,14 @@ Replace database-backed prompt profiles with a single-file editor for each alrea
 152. As a proxy user, I want Lite to restore a takeover backup only while disk still points to Lite's address and marker, so that stopping Lite cannot overwrite a newer owner.
 153. As a proxy user, I want lost ownership to clear only Lite's runtime state and sensitive backup, so that the current Harness actual configuration remains untouched.
 154. As a proxy user editing the current provider or profile during Lite-owned takeover, I want the proxy route to remain active while its restore state is updated, so that a normal configuration edit does not break takeover.
+155. As a Codex user, I want an always-visible editable global default model beside the provider model field, so that leaving the provider model blank has an explicit result.
+156. As a Codex user, I want that global default to start at `gpt-5.6-sol`, offer `gpt-5.6-sol`, `gpt-5.5`, and `gpt-5.4`, and accept any nonblank manual value, so that common choices stay quick without restricting custom upstream models.
+157. As a Codex user, I want model priority to be common-config profile, provider, then global default, so that explicit local choices always win.
+158. As a Codex user, I want fixed global-default choices saved immediately and manual values saved on blur or Enter, with Escape and failed saves restoring the persisted value, so that inline editing is predictable.
+159. As a Codex user, I want changing the global default to update the current Harness configuration immediately only when it depends on that fallback, so that explicit provider and profile models are not rewritten.
+160. As a Codex user, I want a failed global-default update to restore the setting plus `auth.json` and `config.toml`, so that the two-file Codex contract remains atomic.
+161. As a Codex user, I want “Get model list” to keep changing only the provider model field, so that discovery cannot silently alter the global fallback.
+162. As a returning Lite user whose local migration state is already resolved, I want startup to skip the visible migration-discovery state, so that migration checking behaves as first-run onboarding rather than a recurring dialog.
 
 ## Implementation Decisions
 
@@ -182,7 +190,7 @@ Replace database-backed prompt profiles with a single-file editor for each alrea
 - Product identity is centralized and changed consistently: product name `CC Switch Lite`, semantic version `1.0.0`, Tauri identifier `com.ccswitch.lite`, data directory `~/.cc-switch-lite`, database `cc-switch-lite.db`, deep-link scheme `ccswitch-lite://`, default proxy port `15731`, WebDAV root `cc-switch-lite-sync`, and generated catalog `cc-switch-lite-model-catalog.json`.
 - Autostart registration, single-instance identity, tray identity, logs, local-storage keys, installer metadata, Claude Desktop profile ID/name, and generated filenames use Lite-owned identities. Harness paths remain the real Harness paths.
 - Automatic update checks, upstream update endpoints, release controls, and updater-driven install actions are disabled or removed until Lite has a release endpoint and signing key.
-- The icon is generated from one upstream master by hue-replacing only the upper-left and lower-left blue regions with red while preserving geometry, luminance, gradients, antialiasing, alpha, and the orange/yellow regions. macOS keeps a monochrome status template.
+- The icon is generated from one approved Lite master asset (`assets/branding/cc-switch-lite-master.png`) to every platform size; the colored assets use the red/orange/amber starburst. macOS keeps a monochrome status template.
 - The startup coordinator determines empty-instance and migration state before live imports, default provider seeding, default Skill repository creation, prompt initialization, WebDAV worker startup, common-config initialization, proxy recovery, or any operation capable of writing Harness actual configuration.
 - Migration presents supported official data sources only when the Lite instance is empty. A persisted onboarding state distinguishes pending migration, completed migration, and explicit fresh start.
 - The official migration reader is separate from Lite schema migration. It recognizes official SQLite schema v1 through v11 and legacy `config.json`, rejects future schemas, and maps records logically into the current Lite schema instead of copying a database file.
@@ -198,6 +206,9 @@ Replace database-backed prompt profiles with a single-file editor for each alrea
 - Proxy takeover uses a Lite-specific marker and verifies ownership per Harness. Lite refuses takeover when another local proxy owns the target. Restore runs only while disk still points to Lite's address and marker; lost ownership clears Lite state and sensitive backups without writing disk.
 - Claude's model mapper and Claude Desktop route model gain `ANTHROPIC_DEFAULT_FABLE_MODEL`. UI role order is Fable, Opus, Sonnet, Haiku. Fable falls back to Opus then the general default and recognizes `[1M]`. Claude Desktop Fable support requires 1.12603.1 or later.
 - New custom Codex and new unified-provider Codex configurations initialize runtime model `gpt-5.6-sol`. The global Codex test target initializes to `gpt-5.6-sol@low`. Existing providers, migrated providers, and explicit built-in preset models are not rewritten.
+- The Codex global default model is Lite-owned state initialized to `gpt-5.6-sol`. Effective top-level model precedence is common-config profile, provider base, then global default. The fallback is projected only into effective/live configuration and stripped during provider backfill so it does not become provider-owned state.
+- Changing the Codex global default rewrites the current live pair only when its effective configuration changes. Ordinary writes and Lite-owned proxy takeover updates use the existing atomic transaction and restore the setting, live pair, and takeover backup on failure. Official migration never imports this Lite-owned setting.
+- Startup performs a database-only migration preflight first. Official-source discovery and its visible loading state run only for an empty unresolved Lite instance; completed migration, explicit fresh start, and nonempty returning instances bypass discovery.
 - Codex menu mappings are stored as provider-private database state and projected to a Lite-owned `model_catalog_json` file on an explicit provider write. The first actual model initializes the provider base model; a common-config profile may subsequently override the effective top-level model.
 - Model catalog ownership is identified by Lite's generated filename. User-authored catalogs and upstream-owned catalogs are not parsed as Lite state, overwritten, or removed. Mapping edits communicate the Codex restart requirement and never implement command-line alias rewriting.
 - The tray left-click setting is device-local and defaults to menu display. Windows and macOS apply it immediately through the runtime tray API. When disabled, left-click shows and focuses the main window; right-click always opens the menu. Linux hides the unsupported setting.
