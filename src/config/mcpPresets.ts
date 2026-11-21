@@ -42,29 +42,19 @@ export const mcpPresets: McpPreset[] = [
     docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
   },
   {
-    id: "time",
-    name: "@modelcontextprotocol/server-time",
-    tags: ["stdio", "time", "utility"],
+    id: "context7",
+    name: "@upstash/context7-mcp",
+    tags: ["stdio", "docs", "search"],
     server: {
       type: "stdio",
-      ...createNpxCommand("@modelcontextprotocol/server-time", ["-y"]),
+      ...createNpxCommand("@upstash/context7-mcp", ["-y"]),
     } as McpServerSpec,
-    homepage: "https://github.com/modelcontextprotocol/servers",
-    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/time",
+    homepage: "https://context7.com",
+    docs: "https://github.com/upstash/context7/blob/master/README.md",
   },
   {
-    id: "memory",
-    name: "@modelcontextprotocol/server-memory",
-    tags: ["stdio", "memory", "graph"],
-    server: {
-      type: "stdio",
-      ...createNpxCommand("@modelcontextprotocol/server-memory", ["-y"]),
-    } as McpServerSpec,
-    homepage: "https://github.com/modelcontextprotocol/servers",
-    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
-  },
-  {
-    id: "sequential-thinking",
+    // 096：id 与 npm 包名对齐（旧 id sequential-thinking 更名）
+    id: "server-sequential-thinking",
     name: "@modelcontextprotocol/server-sequential-thinking",
     tags: ["stdio", "thinking", "reasoning"],
     server: {
@@ -75,17 +65,6 @@ export const mcpPresets: McpPreset[] = [
     } as McpServerSpec,
     homepage: "https://github.com/modelcontextprotocol/servers",
     docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
-  },
-  {
-    id: "context7",
-    name: "@upstash/context7-mcp",
-    tags: ["stdio", "docs", "search"],
-    server: {
-      type: "stdio",
-      ...createNpxCommand("@upstash/context7-mcp", ["-y"]),
-    } as McpServerSpec,
-    homepage: "https://context7.com",
-    docs: "https://github.com/upstash/context7/blob/master/README.md",
   },
 ];
 

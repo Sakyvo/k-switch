@@ -1,12 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+#[cfg(unix)]
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
 use crate::app_config::AppType;
 use crate::error::AppError;
-use crate::services::skill::{SkillStorageLocation, SyncMethod};
+use crate::services::skill::SyncMethod;
 
 /// 自定义端点配置（历史兼容，实际存储在 provider.meta.custom_endpoints）
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +46,8 @@ pub struct VisibleApps {
     pub openclaw: bool,
     #[serde(default)]
     pub hermes: bool,
+    #[serde(default = "default_true")]
+    pub pi: bool,
 }
 
 impl Default for VisibleApps {
@@ -57,6 +60,7 @@ impl Default for VisibleApps {
             opencode: true,
             openclaw: true,
             hermes: false, // 默认不显示，需用户手动启用
+            pi: true,
         }
     }
 }
@@ -95,7 +99,7 @@ pub struct WebDavSyncStatus {
 }
 
 fn default_remote_root() -> String {
-    "cc-switch-sync".to_string()
+    crate::identity::DEFAULT_WEBDAV_ROOT.to_string()
 }
 fn default_profile() -> String {
     "default".to_string()
@@ -178,6 +182,43 @@ impl WebDavSyncSettings {
 
 /// 应用设置结构
 ///
+/// 自定义终端的启动协议：决定如何把一个批处理/脚本交给自定义可执行文件。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalProtocol {
+    /// 命令提示符：`exe /K <bat>`
+    #[default]
+    Cmd,
+    /// PowerShell：`exe -NoExit -Command "& '<bat>'"`
+    Powershell,
+    /// Windows Terminal：`exe cmd /K <bat>`
+    WindowsTerminal,
+}
+
+impl TerminalProtocol {
+    /// 从可执行文件名推荐一个启动协议（仅按文件名启发式推断，可被用户覆盖）。
+    /// - 含 `powershell`/`pwsh` → PowerShell
+    /// - 含 `wt`/`windowsterminal` → Windows Terminal
+    /// - 其余（含 `cmd`）→ Cmd
+    pub fn recommend_from_exe_name(exe: &str) -> Self {
+        let lower = exe.to_ascii_lowercase();
+        let stem = lower
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(lower.as_str())
+            .split('.')
+            .next()
+            .unwrap_or(lower.as_str());
+        if stem.contains("powershell") || stem == "pwsh" {
+            Self::Powershell
+        } else if stem == "wt" || stem.contains("windowsterminal") {
+            Self::WindowsTerminal
+        } else {
+            Self::Cmd
+        }
+    }
+}
+
 /// 存储设备级别设置，保存在本地 `~/.cc-switch/settings.json`，不随数据库同步。
 /// 这确保了云同步场景下多设备可以独立运作。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,6 +227,14 @@ pub struct AppSettings {
     // ===== 设备级 UI 设置 =====
     #[serde(default = "default_show_in_tray")]
     pub show_in_tray: bool,
+    #[serde(default = "default_tray_menu_on_left_click")]
+    pub tray_menu_on_left_click: bool,
+    /// 103：全局页面过渡动画开关（默认启用；关闭时页面进入/退出即时显示）
+    #[serde(default = "default_page_animations")]
+    pub page_animations: bool,
+    /// 188：页面动画速度倍率（0=等同关闭，0.33–10.00；缺失或非法值由前端归一化为 1.0）
+    #[serde(default = "default_page_animation_speed")]
+    pub page_animation_speed: f64,
     #[serde(default = "default_minimize_to_tray_on_close")]
     pub minimize_to_tray_on_close: bool,
     #[serde(default)]
@@ -233,6 +282,10 @@ pub struct AppSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible_apps: Option<VisibleApps>,
 
+    /// 「主页面显示」的自定义顺序(未设置时用默认规范顺序)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_order: Option<Vec<String>>,
+
     // ===== 设备级目录覆盖 =====
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_config_dir: Option<String>,
@@ -275,8 +328,6 @@ pub struct AppSettings {
     #[serde(default)]
     pub skill_sync_method: SyncMethod,
     /// Skill 存储位置：cc_switch（默认）或 unified（~/.agents/skills/）
-    #[serde(default)]
-    pub skill_storage_location: SkillStorageLocation,
 
     // ===== WebDAV 同步设置 =====
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -301,9 +352,38 @@ pub struct AppSettings {
     /// - Linux: "gnome-terminal" | "konsole" | "xfce4-terminal" | "alacritty" | "kitty" | "ghostty"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferred_terminal: Option<String>,
+
+    /// Windows 自定义终端可执行文件路径（可选）。设置后覆盖 `preferred_terminal`，
+    /// 配合 `custom_terminal_protocol` 决定启动方式。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_terminal_exe: Option<String>,
+
+    /// 自定义终端的启动协议。与 `custom_terminal_exe` 配套使用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_terminal_protocol: Option<TerminalProtocol>,
+
+    /// pi 模型画像目录自动检查更新（ADR 0015，默认开启）
+    #[serde(default = "default_pi_profiles_auto_update")]
+    pub pi_profiles_auto_update: bool,
 }
 
 fn default_show_in_tray() -> bool {
+    true
+}
+
+fn default_page_animations() -> bool {
+    true
+}
+
+fn default_pi_profiles_auto_update() -> bool {
+    true
+}
+
+fn default_page_animation_speed() -> f64 {
+    1.0
+}
+
+fn default_tray_menu_on_left_click() -> bool {
     true
 }
 
@@ -315,6 +395,9 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             show_in_tray: true,
+            tray_menu_on_left_click: true,
+            page_animations: true,
+            page_animation_speed: default_page_animation_speed(),
             minimize_to_tray_on_close: true,
             use_app_window_controls: false,
             enable_claude_plugin_integration: false,
@@ -331,6 +414,7 @@ impl Default for AppSettings {
             common_config_confirmed: None,
             language: None,
             visible_apps: None,
+            app_order: None,
             claude_config_dir: None,
             codex_config_dir: None,
             gemini_config_dir: None,
@@ -345,24 +429,22 @@ impl Default for AppSettings {
             current_provider_openclaw: None,
             current_provider_hermes: None,
             skill_sync_method: SyncMethod::default(),
-            skill_storage_location: SkillStorageLocation::default(),
             webdav_sync: None,
             webdav_backup: None,
             backup_interval_hours: None,
             backup_retain_count: None,
             preferred_terminal: None,
+            custom_terminal_exe: None,
+            custom_terminal_protocol: None,
+            pi_profiles_auto_update: true,
         }
     }
 }
 
 impl AppSettings {
     fn settings_path() -> Option<PathBuf> {
-        // settings.json 保留用于旧版本迁移和无数据库场景
-        Some(
-            crate::config::get_home_dir()
-                .join(".cc-switch")
-                .join("settings.json"),
-        )
+        // 数据目录跟随程序位置(ADR 0011);保留 settings.json 用于旧版本迁移与无数据库场景
+        Some(crate::config::get_app_config_dir().join("settings.json"))
     }
 
     fn normalize_paths(&mut self) {
@@ -700,26 +782,6 @@ pub fn get_skill_sync_method() -> SyncMethod {
         .skill_sync_method
 }
 
-// ===== Skill 存储位置管理函数 =====
-
-/// 获取 Skill 存储位置配置
-pub fn get_skill_storage_location() -> SkillStorageLocation {
-    settings_store()
-        .read()
-        .unwrap_or_else(|e| {
-            log::warn!("设置锁已毒化，使用恢复值: {e}");
-            e.into_inner()
-        })
-        .skill_storage_location
-}
-
-/// 设置 Skill 存储位置
-pub fn set_skill_storage_location(location: SkillStorageLocation) -> Result<(), AppError> {
-    mutate_settings(|s| {
-        s.skill_storage_location = location;
-    })
-}
-
 // ===== 备份策略管理函数 =====
 
 /// Get the effective auto-backup interval in hours (default 24)
@@ -761,6 +823,64 @@ pub fn get_preferred_terminal() -> Option<String> {
         .clone()
 }
 
+/// 校验自定义终端可执行文件路径。返回 `Ok(None)` 表示未设置（空），
+/// `Ok(Some(canonical))` 表示通过校验的规范化路径，`Err` 表示不存在或后缀非法。
+/// 仅校验路径形态与文件是否存在，不执行也不判断终端能否启动。
+pub fn validate_custom_terminal_exe(raw: &str) -> Result<Option<std::path::PathBuf>, AppError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let path = std::path::Path::new(trimmed);
+    if !path.exists() {
+        return Err(AppError::Message(format!(
+            "自定义终端可执行文件不存在: {}",
+            path.display()
+        )));
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    #[cfg(target_os = "windows")]
+    let allowed = ["exe", "bat", "cmd"];
+    #[cfg(not(target_os = "windows"))]
+    let allowed = [];
+    if !allowed.is_empty() && !allowed.contains(&ext.as_str()) {
+        return Err(AppError::Message(format!(
+            "可执行文件后缀不合法 (.{}), 允许: {}",
+            ext,
+            allowed.join(", ")
+        )));
+    }
+    Ok(Some(path.to_path_buf()))
+}
+
+/// 读取自定义终端可执行文件（设备级，设置后覆盖 `preferred_terminal`）。
+pub fn get_custom_terminal_exe() -> Option<String> {
+    settings_store()
+        .read()
+        .unwrap_or_else(|e| {
+            log::warn!("设置锁已毒化，使用恢复值: {e}");
+            e.into_inner()
+        })
+        .custom_terminal_exe
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+}
+
+/// 读取自定义终端的启动协议（设备级）。
+pub fn get_custom_terminal_protocol() -> Option<TerminalProtocol> {
+    settings_store()
+        .read()
+        .unwrap_or_else(|e| {
+            log::warn!("设置锁已毒化，使用恢复值: {e}");
+            e.into_inner()
+        })
+        .custom_terminal_protocol
+}
+
 // ===== WebDAV 同步设置管理函数 =====
 
 /// 获取 WebDAV 同步设置
@@ -788,6 +908,76 @@ pub fn update_webdav_sync_status(status: WebDavSyncStatus) -> Result<(), AppErro
 mod tests {
     use super::*;
     use crate::app_config::AppType;
+
+    #[test]
+    fn settings_file_lives_in_the_program_relative_data_dir() {
+        // ADR 0011:settings.json 也必须落在数据目录内,而不是写死主目录
+        let path = AppSettings::settings_path().expect("settings path");
+        assert_eq!(
+            path,
+            crate::config::get_app_config_dir().join("settings.json")
+        );
+    }
+
+    #[test]
+    fn pi_profiles_auto_update_defaults_to_true_for_old_files() {
+        // ADR 0015：旧配置文件缺该键时按开启处理
+        let parsed: AppSettings =
+            serde_json::from_str("{\"showInTray\":true}").expect("deserialize minimal");
+        assert!(parsed.pi_profiles_auto_update);
+
+        let mut settings = AppSettings::default();
+        settings.pi_profiles_auto_update = false;
+        let json = serde_json::to_string(&settings).expect("serialize");
+        assert!(json.contains("\"piProfilesAutoUpdate\":false"));
+        let parsed: AppSettings = serde_json::from_str(&json).expect("deserialize");
+        assert!(!parsed.pi_profiles_auto_update);
+    }
+
+    #[test]
+    fn page_animation_speed_defaults_and_round_trips() {
+        // 188：缺失键回落 1.0；存储值原样往返（前端负责归一化）
+        let parsed: AppSettings =
+            serde_json::from_str("{\"showInTray\":true}").expect("deserialize minimal");
+        assert_eq!(parsed.page_animation_speed, 1.0);
+
+        let mut settings = AppSettings::default();
+        settings.page_animation_speed = 2.5;
+        let json = serde_json::to_string(&settings).expect("serialize");
+        assert!(json.contains("\"pageAnimationSpeed\":2.5"));
+        let parsed: AppSettings = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed.page_animation_speed, 2.5);
+    }
+
+    #[test]
+    fn app_order_round_trips_through_settings_json() {
+        let mut settings = AppSettings::default();
+        settings.app_order = Some(vec![
+            "pi".to_string(),
+            "claude".to_string(),
+            "codex".to_string(),
+        ]);
+
+        let json = serde_json::to_string(&settings).expect("serialize");
+        assert!(json.contains("appOrder"));
+
+        let parsed: AppSettings = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(
+            parsed.app_order,
+            Some(vec![
+                "pi".to_string(),
+                "claude".to_string(),
+                "codex".to_string()
+            ])
+        );
+    }
+
+    #[test]
+    fn app_order_is_absent_in_old_settings_files() {
+        let parsed: AppSettings =
+            serde_json::from_value(serde_json::json!({ "showInTray": true })).expect("deserialize");
+        assert_eq!(parsed.app_order, None);
+    }
 
     #[test]
     fn visible_apps_old_settings_default_claude_desktop_visible() {
@@ -818,5 +1008,143 @@ mod tests {
         .expect("visible apps");
 
         assert!(!visible.is_visible(&AppType::ClaudeDesktop));
+    }
+
+    #[test]
+    fn fresh_settings_default_tray_left_click_quick_show_on() {
+        // 127: 全新安装默认开启「快速显示」——左键直接打开主窗口。
+        let settings: AppSettings = serde_json::from_value(serde_json::json!({
+            "showInTray": true,
+            "minimizeToTrayOnClose": true
+        }))
+        .expect("fresh settings");
+
+        assert!(settings.tray_menu_on_left_click);
+    }
+
+    #[test]
+    fn explicitly_saved_tray_left_click_preference_is_preserved() {
+        // 用户曾经显式保存过该偏好时，新默认值不得改写它。
+        let settings: AppSettings = serde_json::from_value(serde_json::json!({
+            "showInTray": true,
+            "minimizeToTrayOnClose": true,
+            "trayMenuOnLeftClick": true
+        }))
+        .expect("explicit preference");
+
+        assert!(settings.tray_menu_on_left_click);
+    }
+
+    #[test]
+    fn struct_default_tray_left_click_quick_show_on() {
+        // `AppSettings::default()` 与全新反序列化结果一致：快速显示默认开启。
+        assert!(AppSettings::default().tray_menu_on_left_click);
+    }
+
+    #[test]
+    fn custom_terminal_fields_default_to_none() {
+        let s = AppSettings::default();
+        assert!(s.custom_terminal_exe.is_none());
+        assert!(s.custom_terminal_protocol.is_none());
+    }
+
+    #[test]
+    fn custom_terminal_settings_round_trip_through_json() {
+        let s: AppSettings = serde_json::from_value(serde_json::json!({
+            "customTerminalExe": "C:\\Tools\\wt.exe",
+            "customTerminalProtocol": "windowsTerminal"
+        }))
+        .expect("settings");
+        assert_eq!(s.custom_terminal_exe.as_deref(), Some("C:\\Tools\\wt.exe"));
+        assert_eq!(
+            s.custom_terminal_protocol,
+            Some(TerminalProtocol::WindowsTerminal)
+        );
+
+        // 序列化往返保持 camelCase
+        let back = serde_json::to_value(&s).unwrap();
+        assert_eq!(back["customTerminalProtocol"], "windowsTerminal");
+    }
+
+    #[test]
+    fn protocol_recommend_from_exe_name_powershell() {
+        assert_eq!(
+            TerminalProtocol::recommend_from_exe_name("C:\\Program Files\\PowerShell\\pwsh.exe"),
+            TerminalProtocol::Powershell
+        );
+        assert_eq!(
+            TerminalProtocol::recommend_from_exe_name("powershell.exe"),
+            TerminalProtocol::Powershell
+        );
+    }
+
+    #[test]
+    fn protocol_recommend_from_exe_name_windows_terminal() {
+        assert_eq!(
+            TerminalProtocol::recommend_from_exe_name("wt.exe"),
+            TerminalProtocol::WindowsTerminal
+        );
+        assert_eq!(
+            TerminalProtocol::recommend_from_exe_name(
+                "C:\\AppData\\Local\\Microsoft\\WindowsTerminal\\Windowsterminal.exe"
+            ),
+            TerminalProtocol::WindowsTerminal
+        );
+    }
+
+    #[test]
+    fn protocol_recommend_from_exe_name_defaults_to_cmd() {
+        // 未知 / cmd 类可执行文件 → Cmd
+        assert_eq!(
+            TerminalProtocol::recommend_from_exe_name("C:\\custom\\my-term.exe"),
+            TerminalProtocol::Cmd
+        );
+        assert_eq!(
+            TerminalProtocol::recommend_from_exe_name("cmd.exe"),
+            TerminalProtocol::Cmd
+        );
+    }
+
+    #[test]
+    fn validate_custom_terminal_exe_rejects_missing_file() {
+        // 指向不存在路径 → 错误，且不包含具体内容语义。
+        let result = validate_custom_terminal_exe("C:\\definitely\\missing.exe");
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("自定义终端可执行文件不存在"));
+    }
+
+    #[test]
+    fn validate_custom_terminal_exe_rejects_wrong_extension() {
+        // 后缀不是可执行后缀 → 拒绝。用一个存在但不是 .exe/.bat/.cmd 的文件。
+        let dir =
+            std::env::temp_dir().join(format!("cc_switch_term_bad_{}.txt", std::process::id()));
+        std::fs::write(&dir, b"x").unwrap();
+        let result = validate_custom_terminal_exe(dir.to_string_lossy().as_ref());
+        assert!(result.is_err());
+        let msg = result.unwrap_err().to_string();
+        assert!(msg.contains("可执行文件"), "unexpected msg: {msg}");
+    }
+
+    #[test]
+    fn validate_custom_terminal_exe_accepts_existing_exe() {
+        // Windows 上的 cmd.exe 一定存在。
+        let exe = std::env::var("WINDIR")
+            .map(|w| format!("{w}\\System32\\cmd.exe"))
+            .unwrap_or_else(|_| "/usr/bin/true".to_string());
+        if !std::path::Path::new(&exe).exists() {
+            return; // 非 Windows 环境跳过
+        }
+        let result = validate_custom_terminal_exe(&exe);
+        assert!(result.is_ok(), "expected ok for {exe}: {result:?}");
+    }
+
+    #[test]
+    fn validate_custom_terminal_exe_accepts_empty_as_none() {
+        // 空字符串表示“未设置”，不应报错。
+        assert!(validate_custom_terminal_exe("").is_ok());
+        assert!(validate_custom_terminal_exe("").unwrap().is_none());
     }
 }

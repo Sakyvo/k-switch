@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::config::get_claude_config_dir;
-use crate::session_manager::{SessionMessage, SessionMeta};
+use crate::session_manager::readable;
+use crate::session_manager::{SessionBlock, SessionMessage, SessionMeta};
 
 use super::utils::{
     extract_text, parse_timestamp_to_ms, path_basename, read_head_tail_lines, truncate_summary,
@@ -48,41 +49,324 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
             continue;
         }
 
+        let ts = value.get("timestamp").and_then(parse_timestamp_to_ms);
+
+        // 系统侧记录：local_command 输出、命令事件等
+        if value.get("type").and_then(Value::as_str) == Some("system") {
+            project_system_record(&value, ts, &mut messages);
+            continue;
+        }
         let message = match value.get("message") {
             Some(message) => message,
             None => continue,
         };
 
-        let mut role = message
+        let role = message
             .get("role")
             .and_then(Value::as_str)
             .unwrap_or("unknown")
             .to_string();
 
-        // Claude wraps tool_result inside user messages; reclassify as "tool" role
-        if role == "user" {
-            if let Some(Value::Array(items)) = message.get("content") {
-                let all_tool_results = !items.is_empty()
-                    && items.iter().all(|item| {
-                        item.get("type").and_then(Value::as_str) == Some("tool_result")
-                    });
-                if all_tool_results {
-                    role = "tool".to_string();
-                }
-            }
+        if role == "assistant" {
+            project_assistant_message(message, ts, &mut messages);
+        } else {
+            project_user_message(message, ts, &mut messages);
         }
-
-        let content = message.get("content").map(extract_text).unwrap_or_default();
-        if content.trim().is_empty() {
-            continue;
-        }
-
-        let ts = value.get("timestamp").and_then(parse_timestamp_to_ms);
-
-        messages.push(SessionMessage { role, content, ts });
     }
 
     Ok(messages)
+}
+
+/// `system/local_command` 记录：命令本体与输出合并成命令事件。
+///
+/// 真实记录里上一条 user 消息带着 `<command-name>`，本条只有 stdout；
+/// 两者属于同一个命令事件，因此优先并回上一条命令块。
+fn project_system_record(value: &Value, ts: Option<i64>, out: &mut Vec<SessionMessage>) {
+    let raw = value
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let output = readable::local_command_output(raw);
+    let command_label = value
+        .get("commandRun")
+        .and_then(|run| run.get("command"))
+        .and_then(Value::as_str)
+        .map(|command| {
+            let args = value
+                .get("commandRun")
+                .and_then(|run| run.get("args"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            if args.is_empty() {
+                format!("/{command}")
+            } else {
+                format!("/{command} {args}")
+            }
+        });
+
+    // 并回紧邻的、还没有输出的命令事件
+    if let Some(output) = output.as_deref() {
+        if let Some(previous) = out.last_mut() {
+            if let Some(SessionBlock::Command {
+                label,
+                output: slot,
+            }) = previous
+                .blocks
+                .iter_mut()
+                .find(|b| matches!(b, SessionBlock::Command { .. }))
+            {
+                if slot.is_none() {
+                    *slot = Some(output.to_string());
+                    previous.content = format!("{label}\n{output}");
+                    return;
+                }
+            }
+        }
+    }
+
+    let Some(label) = command_label.or_else(|| output.as_deref().map(|_| "/command".to_string()))
+    else {
+        if raw.trim().is_empty() {
+            return;
+        }
+        out.push(SessionMessage {
+            role: "system".to_string(),
+            content: raw.trim().to_string(),
+            ts,
+            injected: true,
+            ..Default::default()
+        });
+        return;
+    };
+
+    out.push(SessionMessage {
+        role: "system".to_string(),
+        content: match &output {
+            Some(output) => format!("{label}\n{output}"),
+            None => label.clone(),
+        },
+        ts,
+        blocks: vec![SessionBlock::Command { label, output }],
+        ..Default::default()
+    });
+}
+
+/// 纯工具结果消息：不当作真人文本。
+fn is_pure_tool_result(message: &Value) -> bool {
+    match message.get("content") {
+        Some(Value::Array(items)) => {
+            !items.is_empty()
+                && items
+                    .iter()
+                    .all(|item| item.get("type").and_then(Value::as_str) == Some("tool_result"))
+        }
+        _ => false,
+    }
+}
+
+fn project_assistant_message(message: &Value, ts: Option<i64>, out: &mut Vec<SessionMessage>) {
+    let mut blocks = Vec::new();
+    let mut texts = Vec::new();
+
+    if let Some(Value::Array(items)) = message.get("content") {
+        for item in items {
+            match item.get("type").and_then(Value::as_str).unwrap_or("") {
+                "thinking" => {
+                    if let Some(text) = item.get("thinking").and_then(Value::as_str) {
+                        let text = text.trim();
+                        if !text.is_empty() {
+                            blocks.push(SessionBlock::Text {
+                                text: format!("[thinking] {text}"),
+                            });
+                        }
+                    }
+                }
+                "tool_use" => {
+                    blocks.push(SessionBlock::ToolCall {
+                        id: item
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        name: item
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("tool")
+                            .to_string(),
+                        target: tool_target(item.get("input")),
+                    });
+                }
+                _ => {
+                    if let Some(text) = item.get("text").and_then(Value::as_str) {
+                        let text = text.trim();
+                        if !text.is_empty() {
+                            texts.push(text.to_string());
+                            blocks.push(SessionBlock::Text {
+                                text: text.to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    } else if let Some(text) = message.get("content").and_then(Value::as_str) {
+        let text = text.trim();
+        if !text.is_empty() {
+            texts.push(text.to_string());
+            blocks.push(SessionBlock::Text {
+                text: text.to_string(),
+            });
+        }
+    }
+
+    if blocks.is_empty() {
+        return;
+    }
+    out.push(SessionMessage {
+        role: "assistant".to_string(),
+        content: texts.join("\n"),
+        ts,
+        blocks,
+        ..Default::default()
+    });
+}
+
+fn project_user_message(message: &Value, ts: Option<i64>, out: &mut Vec<SessionMessage>) {
+    let mut blocks = Vec::new();
+    let mut raw_text = String::new();
+    let mut tool_results = Vec::new();
+
+    if let Some(Value::Array(items)) = message.get("content") {
+        for item in items {
+            match item.get("type").and_then(Value::as_str).unwrap_or("") {
+                "tool_result" => {
+                    let text = item.get("content").map(extract_text).unwrap_or_default();
+                    tool_results.push((
+                        item.get("tool_use_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        text,
+                        item.get("is_error")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    ));
+                }
+                "image" => blocks.push(SessionBlock::Image {
+                    path: None,
+                    label: item
+                        .get("source")
+                        .and_then(|s| s.get("media_type"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    media_type: item
+                        .get("source")
+                        .and_then(|s| s.get("media_type"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                }),
+                _ => {
+                    if let Some(text) = item.get("text").and_then(Value::as_str) {
+                        raw_text.push_str(text);
+                    }
+                }
+            }
+        }
+    } else if let Some(text) = message.get("content").and_then(Value::as_str) {
+        raw_text.push_str(text);
+    }
+
+    // 纯工具结果消息：保留为工具块，不当作真人文本
+    if !tool_results.is_empty() && raw_text.trim().is_empty() {
+        let call_id = tool_results[0].0.clone();
+        blocks.insert(
+            0,
+            SessionBlock::ToolResult {
+                call_id,
+                name: None,
+                text: tool_results
+                    .iter()
+                    .map(|(_, text, _)| text.clone())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                failed: tool_results.iter().any(|(_, _, failed)| *failed),
+            },
+        );
+        out.push(SessionMessage {
+            role: "tool".to_string(),
+            content: String::new(),
+            ts,
+            blocks,
+            ..Default::default()
+        });
+        return;
+    }
+
+    // 斜杠命令本身是命令事件，不是用户正文
+    if let Some(label) = readable::slash_command(&raw_text) {
+        out.push(SessionMessage {
+            role: "system".to_string(),
+            content: label.clone(),
+            ts,
+            blocks: vec![SessionBlock::Command {
+                label,
+                output: readable::local_command_output(&raw_text),
+            }],
+            ..Default::default()
+        });
+        return;
+    }
+
+    match readable::human_text(&raw_text) {
+        Some(human) => {
+            blocks.insert(
+                0,
+                SessionBlock::Text {
+                    text: human.clone(),
+                },
+            );
+            out.push(SessionMessage {
+                role: "user".to_string(),
+                content: human,
+                ts,
+                blocks,
+                ..Default::default()
+            });
+        }
+        None => {
+            if !raw_text.trim().is_empty() {
+                out.push(SessionMessage {
+                    role: "user".to_string(),
+                    content: raw_text.trim().to_string(),
+                    ts,
+                    injected: true,
+                    blocks,
+                });
+            } else if !blocks.is_empty() {
+                out.push(SessionMessage {
+                    role: "user".to_string(),
+                    content: "Image".to_string(),
+                    ts,
+                    blocks,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+}
+
+/// 工具调用的可读目标：命令 > 文件路径 > 描述。
+fn tool_target(input: Option<&Value>) -> Option<String> {
+    let input = input?;
+    for key in ["command", "file_path", "path", "pattern", "description"] {
+        if let Some(value) = input.get(key).and_then(Value::as_str) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
 }
 
 pub fn delete_session(_root: &Path, path: &Path, session_id: &str) -> Result<bool, String> {
@@ -154,7 +438,7 @@ fn parse_session(path: &Path) -> Option<SessionMeta> {
             created_at = value.get("timestamp").and_then(parse_timestamp_to_ms);
         }
         // Extract first real user message as title candidate
-        // Skip system-injected caveats and slash commands (e.g. /clear, /compact)
+        // 与详情共用同一套清理规则：纯包装/注入/命令/工具结果不当标题
         if first_user_message.is_none() {
             let is_user = value.get("type").and_then(Value::as_str) == Some("user")
                 || value
@@ -164,13 +448,11 @@ fn parse_session(path: &Path) -> Option<SessionMeta> {
                     == Some("user");
             if is_user {
                 if let Some(message) = value.get("message") {
-                    let text = message.get("content").map(extract_text).unwrap_or_default();
-                    let trimmed = text.trim();
-                    if !trimmed.is_empty()
-                        && !trimmed.contains("<local-command-caveat>")
-                        && !trimmed.starts_with("<command-name>")
-                    {
-                        first_user_message = Some(trimmed.to_string());
+                    if !is_pure_tool_result(message) {
+                        let text = message.get("content").map(extract_text).unwrap_or_default();
+                        if let Some(human) = readable::human_text(&text) {
+                            first_user_message = Some(human);
+                        }
                     }
                 }
             }
@@ -305,6 +587,90 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn slash_command_becomes_a_command_block_not_user_text() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().join("s.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                "{\"message\":{\"role\":\"user\",\"content\":\"<command-message>effort</command-message><command-name>/effort</command-name><command-args>high</command-args>\"},\"timestamp\":\"2026-03-06T10:00:00Z\"}\n",
+                "{\"type\":\"system\",\"subtype\":\"local_command\",\"content\":\"<local-command-stdout>Set effort level to high</local-command-stdout>\",\"timestamp\":\"2026-03-06T10:00:01Z\"}\n",
+                "{\"message\":{\"role\":\"user\",\"content\":\"继续规划\"},\"timestamp\":\"2026-03-06T10:00:02Z\"}\n"
+            ),
+        )
+        .expect("write session");
+
+        let messages = load_messages(&path).expect("load ok");
+
+        let human: Vec<&SessionMessage> = messages
+            .iter()
+            .filter(|m| !m.injected && m.role == "user")
+            .collect();
+        assert_eq!(human.len(), 1, "only the real prompt is a user message");
+        assert_eq!(human[0].content, "继续规划");
+
+        let command = messages
+            .iter()
+            .find_map(|m| {
+                m.blocks.iter().find_map(|b| match b {
+                    SessionBlock::Command { label, output } => Some((label, output)),
+                    _ => None,
+                })
+            })
+            .expect("a command event is projected");
+        assert_eq!(command.0, "/effort high");
+        assert_eq!(command.1.as_deref(), Some("Set effort level to high"));
+    }
+
+    #[test]
+    fn tool_use_and_result_pair_into_readable_blocks() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().join("s.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                "{\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"Bash\",\"input\":{\"command\":\"ls -la\"}}]},\"timestamp\":\"2026-03-06T10:00:00Z\"}\n",
+                "{\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_1\",\"content\":\"total 4\",\"is_error\":false}]},\"timestamp\":\"2026-03-06T10:00:01Z\"}\n"
+            ),
+        )
+        .expect("write session");
+
+        let messages = load_messages(&path).expect("load ok");
+
+        assert!(messages[0].blocks.iter().any(|b| matches!(
+            b,
+            SessionBlock::ToolCall { name, target, .. }
+                if name == "Bash" && target.as_deref() == Some("ls -la")
+        )));
+        assert!(messages[1].blocks.iter().any(|b| matches!(
+            b,
+            SessionBlock::ToolResult { call_id: Some(id), text, failed: false, .. }
+                if id == "toolu_1" && text == "total 4"
+        )));
+    }
+
+    #[test]
+    fn injected_context_is_marked_not_shown_as_user_text() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().join("s.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                "{\"message\":{\"role\":\"user\",\"content\":\"<environment_context><cwd>/tmp</cwd></environment_context>\"},\"timestamp\":\"2026-03-06T10:00:00Z\"}\n",
+                "{\"message\":{\"role\":\"user\",\"content\":\"<system-reminder>opened a.rs</system-reminder>\"},\"timestamp\":\"2026-03-06T10:00:01Z\"}\n",
+                "{\"message\":{\"role\":\"user\",\"content\":\"真实问题\"},\"timestamp\":\"2026-03-06T10:00:02Z\"}\n"
+            ),
+        )
+        .expect("write session");
+
+        let messages = load_messages(&path).expect("load ok");
+        let visible: Vec<&SessionMessage> = messages.iter().filter(|m| !m.injected).collect();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].content, "真实问题");
+        assert!(messages.iter().any(|m| m.injected));
+    }
+
+    #[test]
     fn delete_session_removes_main_file_and_sidecar_directory() {
         let temp = tempdir().expect("tempdir");
         let path = temp.path().join("abc123-session.jsonl");
@@ -347,9 +713,17 @@ mod tests {
         let msgs = load_messages(&path).expect("load");
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[0].role, "assistant");
-        assert!(msgs[0].content.contains("[Tool: Write]"));
+        assert!(msgs[0].blocks.iter().any(|b| matches!(
+            b,
+            SessionBlock::ToolCall { name, target, .. }
+                if name == "Write" && target.as_deref() == Some("a.txt")
+        )));
         assert_eq!(msgs[1].role, "tool");
-        assert_eq!(msgs[1].content, "File written");
+        assert!(msgs[1].blocks.iter().any(|b| matches!(
+            b,
+            SessionBlock::ToolResult { call_id: Some(id), text, .. }
+                if id == "toolu_1" && text == "File written"
+        )));
     }
 
     #[test]
@@ -365,8 +739,11 @@ mod tests {
         let msgs = load_messages(&path).expect("load");
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].role, "assistant");
-        assert!(msgs[0].content.contains("Let me help."));
-        assert!(msgs[0].content.contains("[Tool: Read]"));
+        assert_eq!(msgs[0].content, "Let me help.");
+        assert!(msgs[0].blocks.iter().any(|b| matches!(
+            b,
+            SessionBlock::ToolCall { name, .. } if name == "Read"
+        )));
     }
 
     #[test]

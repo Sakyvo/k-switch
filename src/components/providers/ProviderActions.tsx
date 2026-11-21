@@ -1,14 +1,12 @@
 import {
-  BarChart3,
   Check,
   Copy,
-  Edit,
+  SquarePen,
   Loader2,
   Minus,
   Play,
   Plus,
   ShieldAlert,
-  Terminal,
   TestTube2,
   Trash2,
   Zap,
@@ -29,11 +27,9 @@ interface ProviderActionsProps {
   onEdit: () => void;
   onDuplicate: () => void;
   onTest?: () => void;
-  onConfigureUsage?: () => void;
   onDelete: () => void;
   onRemoveFromConfig?: () => void;
   onDisableOmo?: () => void;
-  onOpenTerminal?: () => void;
   isAutoFailoverEnabled?: boolean;
   isInFailoverQueue?: boolean;
   onToggleFailover?: (enabled: boolean) => void;
@@ -56,11 +52,9 @@ export function ProviderActions({
   onEdit,
   onDuplicate,
   onTest,
-  onConfigureUsage,
   onDelete,
   onRemoveFromConfig,
   onDisableOmo,
-  onOpenTerminal,
   isAutoFailoverEnabled = false,
   isInFailoverQueue = false,
   onToggleFailover,
@@ -146,8 +140,7 @@ export function ProviderActions({
       return {
         disabled: false,
         variant: "default" as const,
-        className:
-          "bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-700",
+        className: "bg-primary text-primary-foreground hover:bg-primary/90",
         icon: <Plus className="h-4 w-4" />,
         text: t("provider.addToConfig", { defaultValue: "添加" }),
       };
@@ -159,7 +152,7 @@ export function ProviderActions({
           disabled: false,
           variant: "secondary" as const,
           className:
-            "bg-blue-100 text-blue-600 hover:bg-blue-200 dark:bg-blue-900/50 dark:text-blue-400 dark:hover:bg-blue-900/70",
+            "bg-primary/10 text-primary hover:bg-primary/20 dark:bg-primary/20 dark:text-primary dark:hover:bg-primary/30",
           icon: <Check className="h-4 w-4" />,
           text: t("failover.inQueue", { defaultValue: "已加入" }),
         };
@@ -167,8 +160,7 @@ export function ProviderActions({
       return {
         disabled: false,
         variant: "default" as const,
-        className:
-          "bg-blue-500 hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700",
+        className: "bg-primary text-primary-foreground hover:bg-primary/90",
         icon: <Plus className="h-4 w-4" />,
         text: t("failover.addQueue", { defaultValue: "加入" }),
       };
@@ -199,7 +191,7 @@ export function ProviderActions({
       disabled: false,
       variant: "default" as const,
       className: isProxyTakeover
-        ? "bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-700"
+        ? "bg-primary text-primary-foreground hover:bg-primary/90"
         : "",
       icon: <Play className="h-4 w-4" />,
       text: t("provider.enable"),
@@ -238,7 +230,7 @@ export function ProviderActions({
                 "w-fit px-2.5",
                 isDefaultModel
                   ? "bg-gray-200 text-muted-foreground dark:bg-gray-700 opacity-60 cursor-not-allowed"
-                  : "bg-blue-500 hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700",
+                  : "bg-primary text-primary-foreground hover:bg-primary/90",
               )}
             >
               <Zap className="h-4 w-4" />
@@ -270,7 +262,7 @@ export function ProviderActions({
             isReadOnly && "opacity-40 cursor-not-allowed text-muted-foreground",
           )}
         >
-          <Edit className="h-4 w-4" />
+          <SquarePen className="h-4 w-4" />
         </Button>
 
         <Button
@@ -300,35 +292,6 @@ export function ProviderActions({
             <TestTube2 className="h-4 w-4" />
           )}
         </Button>
-
-        <Button
-          size="icon"
-          variant="ghost"
-          onClick={onConfigureUsage || undefined}
-          title={t("provider.configureUsage")}
-          className={cn(
-            iconButtonClass,
-            !onConfigureUsage &&
-              "opacity-40 cursor-not-allowed text-muted-foreground",
-          )}
-        >
-          <BarChart3 className="h-4 w-4" />
-        </Button>
-
-        {onOpenTerminal && (
-          <Button
-            size="icon"
-            variant="ghost"
-            onClick={onOpenTerminal}
-            title={t("provider.openTerminal", "打开终端")}
-            className={cn(
-              iconButtonClass,
-              "hover:text-emerald-600 dark:hover:text-emerald-400",
-            )}
-          >
-            <Terminal className="h-4 w-4" />
-          </Button>
-        )}
 
         <Button
           size="icon"

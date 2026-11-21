@@ -6,6 +6,7 @@ import {
   setCodexModelName as setCodexModelNameInConfig,
 } from "@/utils/providerConfigUtils";
 import { normalizeTomlText } from "@/utils/textNormalization";
+import type { CodexMenuMapping } from "@/types";
 
 interface UseCodexConfigStateProps {
   initialData?: {
@@ -23,6 +24,9 @@ export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
   const [codexApiKey, setCodexApiKey] = useState("");
   const [codexBaseUrl, setCodexBaseUrl] = useState("");
   const [codexModelName, setCodexModelName] = useState("");
+  const [codexModelMappings, setCodexModelMappings] = useState<
+    CodexMenuMapping[]
+  >([]);
   const [codexAuthError, setCodexAuthError] = useState("");
 
   const isUpdatingCodexBaseUrlRef = useRef(false);
@@ -44,6 +48,24 @@ export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
           ? (config as any).config
           : "";
       setCodexConfigState(configStr);
+
+      const rawMappings = (config as any).modelCatalog?.models;
+      setCodexModelMappings(
+        Array.isArray(rawMappings)
+          ? rawMappings
+              .map((mapping: any) => ({
+                displayName:
+                  typeof mapping?.displayName === "string"
+                    ? mapping.displayName
+                    : "",
+                model: typeof mapping?.model === "string" ? mapping.model : "",
+              }))
+              .filter(
+                (mapping: CodexMenuMapping) =>
+                  mapping.displayName.trim() || mapping.model.trim(),
+              )
+          : [],
+      );
 
       // 提取 Base URL
       const initialBaseUrl = extractCodexBaseUrl(configStr);
@@ -211,10 +233,15 @@ export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
 
   // 重置配置（用于预设切换）
   const resetCodexConfig = useCallback(
-    (auth: Record<string, unknown>, config: string) => {
+    (
+      auth: Record<string, unknown>,
+      config: string,
+      modelMappings: CodexMenuMapping[] = [],
+    ) => {
       const authString = JSON.stringify(auth, null, 2);
       setCodexAuth(authString);
       setCodexConfig(config);
+      setCodexModelMappings(modelMappings);
 
       const baseUrl = extractCodexBaseUrl(config);
       if (baseUrl) {
@@ -248,9 +275,11 @@ export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
     codexApiKey,
     codexBaseUrl,
     codexModelName,
+    codexModelMappings,
     codexAuthError,
     setCodexAuth,
     setCodexConfig,
+    setCodexModelMappings,
     handleCodexApiKeyChange,
     handleCodexBaseUrlChange,
     handleCodexModelNameChange,

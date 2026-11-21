@@ -11,9 +11,9 @@ K Switch 的项目可控生成输出统一收敛到根 `.target/`。本文件是
 - `.target/cargo/release/bundle/nsis/` — NSIS 安装包中间产物所在目录。
 - `.target/cargo-lowmem/` — 内存受限场景下的备用 Cargo target 目录（已声明的持久构建变体）。
 - `.target/vitest/` — Vitest 覆盖率与测试产物；覆盖率报告位于 `.target/vitest/coverage/`。
-- `.target/app/` — 最新可运行交付（来自已声明的 release/package 入口），固定路径，普通更新时原子刷新。
-- `.target/app-prev/` — 至多一个被本次刷新挤出的已受验版本，仅在手动验收未决期间保留。
-- `.target/installer/` — 扁平化的发行安装包。
+- `.target/.distribution/app/` — 最新可运行交付（来自已声明的 release/package 入口），固定路径，普通更新时原子刷新。
+- `.target/.distribution/app-prev/` — 至多一个被本次刷新挤出的已受验版本，仅在手动验收未决期间保留。
+- `.target/.distribution/installer/` — 扁平化的发行安装包。
 - `.target/delivery.json` — 独立证明 `app` 与 `installer` 交付来源的清单（schemaVersion=1），位于两个交付目录之外。
 
 ## 稳定缓存与验收输出生命周期
@@ -40,13 +40,13 @@ K Switch 的项目可控生成输出统一收敛到根 `.target/`。本文件是
 ## 主形态与 app 入口
 
 - 主形态：单文件可执行 `.exe`（Tauri 自包含，前端资源内嵌，无 sidecar/resources 外挂）。
-- app 交付主入口：`.target/app/k-switch.exe`
-- app 交付刷新点：release 构建通过最小产品验收后，由 `scripts/delivery.ps1 -Kind app` 从干净暂存目录（`.target/.stage-app/` 或等价）原子刷新到 `.target/app/`。
+- app 交付主入口：`.target/.distribution/app/k-switch.exe`
+- app 交付刷新点：release 构建通过最小产品验收后，由 `scripts/delivery.ps1 -Kind app` 从干净暂存目录（`.target/.stage-app/` 或等价）原子刷新到 `.target/.distribution/app/`。
 
 ## 交付目录与刷新点
 
-- `.target/app/` — `delivery.ps1 -Kind app -StagedDelivery <干净暂存目录含 exe> -PrimaryEntry k-switch.exe`
-- `.target/installer/` — `delivery.ps1 -Kind installer -StagedDelivery .target/cargo/release/bundle/nsis`
+- `.target/.distribution/app/` — `delivery.ps1 -Kind app -StagedDelivery <干净暂存目录含 exe> -PrimaryEntry k-switch.exe`
+- `.target/.distribution/installer/` — `delivery.ps1 -Kind installer -StagedDelivery .target/cargo/release/bundle/nsis`
 - 两者刷新前必须通过最小产品验收；`delivery.json` 记录来源指纹、构建/验收命令与文件 SHA-256。
 
 ## 完整构建输入集（用于 delivery 来源指纹）
@@ -65,6 +65,7 @@ src-tauri/Cargo.toml
 src-tauri/Cargo.lock
 src-tauri/tauri.conf.json
 src-tauri/build.rs
+src-tauri/pi-model-profiles.md
 src-tauri/icons
 src-tauri/nsis
 src-tauri/wix
@@ -80,11 +81,10 @@ rust-toolchain.toml
 
 ## 聚合快捷方式
 
-- 聚合快捷方式：`K:\Projects\targets\cc-switch-lite.lnk`
-- 目标：项目 `.target/app/`（已受验主入口的直接父目录）
-- 工作目录：项目根 `K:\Projects\dev\cc-switch-lite`
-- 由 `scripts/shortcut.ps1 -Mode create -PrimaryEntry .target/app/k-switch.exe` 维护。
+- 聚合快捷方式：`K:\Projects\distribution\k-switch.lnk`
+- 目标：项目 `.target/.distribution/` 文件夹本身（打开即见全部交付形态）
+- 由 `scripts/shortcut.ps1 -Mode create` 维护。
 
 ## 验证
 
-- `scripts/verify.ps1 -PrimaryEntry .target/app/k-switch.exe` 校验：当前输入、清单文件集与哈希、主入口、交付目录、快捷方式、ignore 规则、活跃文档无陈旧输出指引。
+- `scripts/verify.ps1 -PrimaryEntry .target/.distribution/app/k-switch.exe` 校验：当前输入、清单文件集与哈希、主入口、交付目录、快捷方式、ignore 规则、活跃文档无陈旧输出指引。

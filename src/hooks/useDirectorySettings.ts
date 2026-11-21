@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { homeDir, join } from "@tauri-apps/api/path";
+import { APP_CONFIG_DIR_NAME } from "@/config/liteIdentity";
 import { settingsApi, type AppId } from "@/lib/api";
 import type { SettingsFormState } from "./useSettingsForm";
 
-export type DirectoryAppId = Exclude<AppId, "claude-desktop">;
+export type DirectoryAppId = Exclude<AppId, "claude-desktop" | "pi">;
 type AppDirectoryKey =
   | "claude"
   | "codex"
@@ -13,13 +14,12 @@ type AppDirectoryKey =
   | "opencode"
   | "openclaw"
   | "hermes";
-type DirectoryKey = "appConfig" | AppDirectoryKey;
-
 export interface ResolvedDirectories {
   appConfig: string;
   claude: string;
   codex: string;
   gemini: string;
+  pi: string;
   opencode: string;
   openclaw: string;
   hermes: string;
@@ -59,7 +59,7 @@ const sanitizeDir = (value?: string | null): string | undefined => {
 const computeDefaultAppConfigDir = async (): Promise<string | undefined> => {
   try {
     const home = await homeDir();
-    return await join(home, ".cc-switch");
+    return await join(home, APP_CONFIG_DIR_NAME);
   } catch (error) {
     console.error(
       "[useDirectorySettings] Failed to resolve default app config dir",
@@ -90,16 +90,16 @@ export interface UseDirectorySettingsProps {
 }
 
 export interface UseDirectorySettingsResult {
-  appConfigDir?: string;
   resolvedDirs: ResolvedDirectories;
   isLoading: boolean;
-  initialAppConfigDir?: string;
   updateDirectory: (app: DirectoryAppId, value?: string) => void;
-  updateAppConfigDir: (value?: string) => void;
   browseDirectory: (app: DirectoryAppId) => Promise<void>;
-  browseAppConfigDir: () => Promise<void>;
   resetDirectory: (app: DirectoryAppId) => Promise<void>;
-  resetAppConfigDir: () => Promise<void>;
+  openDirectory: (app: DirectoryAppId) => Promise<void>;
+  /** 数据目录(ADR 0011):只读展示与打开,不可修改 */
+  openAppConfigDir: () => Promise<void>;
+  /** 102：打开 pi 配置目录（只读行的打开动作） */
+  openPiDirectory: () => Promise<void>;
   resetAllDirectories: (overrides?: ResolvedAppDirectoryOverrides) => void;
 }
 
@@ -109,10 +109,9 @@ export type ResolvedAppDirectoryOverrides = Partial<
 
 /**
  * useDirectorySettings - 目录管理
- * 负责：
- * - appConfigDir 状态
- * - resolvedDirs 状态
- * - 目录选择（browse）
+ * 负责:
+ * - resolvedDirs 状态(含只读的数据目录)
+ * - 目录选择(browse)
  * - 目录重置
  * - 默认值计算
  */
@@ -122,14 +121,12 @@ export function useDirectorySettings({
 }: UseDirectorySettingsProps): UseDirectorySettingsResult {
   const { t } = useTranslation();
 
-  const [appConfigDir, setAppConfigDir] = useState<string | undefined>(
-    undefined,
-  );
   const [resolvedDirs, setResolvedDirs] = useState<ResolvedDirectories>({
     appConfig: "",
     claude: "",
     codex: "",
     gemini: "",
+    pi: "",
     opencode: "",
     openclaw: "",
     hermes: "",
@@ -141,11 +138,11 @@ export function useDirectorySettings({
     claude: "",
     codex: "",
     gemini: "",
+    pi: "",
     opencode: "",
     openclaw: "",
     hermes: "",
   });
-  const initialAppConfigDirRef = useRef<string | undefined>(undefined);
 
   // 加载目录信息
   useEffect(() => {
@@ -155,10 +152,11 @@ export function useDirectorySettings({
     const load = async () => {
       try {
         const [
-          overrideRaw,
+          dataDir,
           claudeDir,
           codexDir,
           geminiDir,
+          piDir,
           opencodeDir,
           openclawDir,
           hermesDir,
@@ -170,10 +168,11 @@ export function useDirectorySettings({
           defaultOpenclawDir,
           defaultHermesDir,
         ] = await Promise.all([
-          settingsApi.getAppConfigDirOverride(),
+          settingsApi.getDataDir(),
           settingsApi.getConfigDir("claude"),
           settingsApi.getConfigDir("codex"),
           settingsApi.getConfigDir("gemini"),
+          settingsApi.getPiConfigDir().catch(() => ""),
           settingsApi.getConfigDir("opencode"),
           settingsApi.getConfigDir("openclaw"),
           settingsApi.getConfigDir("hermes"),
@@ -188,26 +187,25 @@ export function useDirectorySettings({
 
         if (!active) return;
 
-        const normalizedOverride = sanitizeDir(overrideRaw ?? undefined);
+        const normalizedOverride = sanitizeDir(dataDir ?? undefined);
 
         defaultsRef.current = {
           appConfig: defaultAppConfig ?? "",
           claude: defaultClaudeDir ?? "",
           codex: defaultCodexDir ?? "",
           gemini: defaultGeminiDir ?? "",
+          pi: "",
           opencode: defaultOpencodeDir ?? "",
           openclaw: defaultOpenclawDir ?? "",
           hermes: defaultHermesDir ?? "",
         };
-
-        setAppConfigDir(normalizedOverride);
-        initialAppConfigDirRef.current = normalizedOverride;
 
         setResolvedDirs({
           appConfig: normalizedOverride ?? defaultsRef.current.appConfig,
           claude: claudeDir || defaultsRef.current.claude,
           codex: codexDir || defaultsRef.current.codex,
           gemini: geminiDir || defaultsRef.current.gemini,
+          pi: piDir || "",
           opencode: opencodeDir || defaultsRef.current.opencode,
           openclaw: openclawDir || defaultsRef.current.openclaw,
           hermes: hermesDir || defaultsRef.current.hermes,
@@ -231,15 +229,11 @@ export function useDirectorySettings({
   }, []);
 
   const updateDirectoryState = useCallback(
-    (key: DirectoryKey, value?: string) => {
+    (key: AppDirectoryKey, value?: string) => {
       const sanitized = sanitizeDir(value);
-      if (key === "appConfig") {
-        setAppConfigDir(sanitized);
-      } else {
-        onUpdateSettings({
-          [DIRECTORY_KEY_TO_SETTINGS_FIELD[key]]: sanitized,
-        });
-      }
+      onUpdateSettings({
+        [DIRECTORY_KEY_TO_SETTINGS_FIELD[key]]: sanitized,
+      });
 
       setResolvedDirs((prev) => {
         const next = sanitized ?? defaultsRef.current[key];
@@ -250,13 +244,6 @@ export function useDirectorySettings({
       });
     },
     [onUpdateSettings],
-  );
-
-  const updateAppConfigDir = useCallback(
-    (value?: string) => {
-      updateDirectoryState("appConfig", value);
-    },
-    [updateDirectoryState],
   );
 
   const updateDirectory = useCallback(
@@ -290,26 +277,6 @@ export function useDirectorySettings({
     [settings, resolvedDirs, t, updateDirectoryState],
   );
 
-  const browseAppConfigDir = useCallback(async () => {
-    const currentValue = appConfigDir ?? resolvedDirs.appConfig;
-    try {
-      const picked = await settingsApi.selectConfigDirectory(currentValue);
-      const sanitized = sanitizeDir(picked ?? undefined);
-      if (!sanitized) return;
-      updateDirectoryState("appConfig", sanitized);
-    } catch (error) {
-      console.error(
-        "[useDirectorySettings] Failed to pick app config directory",
-        error,
-      );
-      toast.error(
-        t("settings.selectFileFailed", {
-          defaultValue: "选择目录失败",
-        }),
-      );
-    }
-  }, [appConfigDir, resolvedDirs.appConfig, t, updateDirectoryState]);
-
   const resetDirectory = useCallback(
     async (app: DirectoryAppId) => {
       const key = APP_DIRECTORY_META[app].key;
@@ -327,47 +294,105 @@ export function useDirectorySettings({
     [updateDirectoryState],
   );
 
-  const resetAppConfigDir = useCallback(async () => {
-    if (!defaultsRef.current.appConfig) {
-      const fallback = await computeDefaultAppConfigDir();
-      if (fallback) {
-        defaultsRef.current = {
-          ...defaultsRef.current,
-          appConfig: fallback,
-        };
-      }
-    }
-    updateDirectoryState("appConfig", undefined);
-  }, [updateDirectoryState]);
-
   const resetAllDirectories = useCallback(
     (overrides?: ResolvedAppDirectoryOverrides) => {
-      setAppConfigDir(initialAppConfigDirRef.current);
-      setResolvedDirs({
-        appConfig:
-          initialAppConfigDirRef.current ?? defaultsRef.current.appConfig,
+      setResolvedDirs((prev) => ({
+        appConfig: defaultsRef.current.appConfig,
         claude: overrides?.claude ?? defaultsRef.current.claude,
         codex: overrides?.codex ?? defaultsRef.current.codex,
         gemini: overrides?.gemini ?? defaultsRef.current.gemini,
+        // pi 只读：重置不触碰
+        pi: prev.pi,
         opencode: overrides?.opencode ?? defaultsRef.current.opencode,
         openclaw: overrides?.openclaw ?? defaultsRef.current.openclaw,
         hermes: overrides?.hermes ?? defaultsRef.current.hermes,
-      });
+      }));
     },
     [],
   );
 
+  const openDirectory = useCallback(
+    async (app: DirectoryAppId) => {
+      const key = APP_DIRECTORY_META[app].key;
+      const settingsField = DIRECTORY_KEY_TO_SETTINGS_FIELD[key];
+      // 打开行中“当前显示”的路径：用户覆盖值优先，否则 resolved 默认值。
+      // 含未保存的草稿路径也不在此持久化它。
+      const displayPath =
+        (settings?.[settingsField] as string | undefined) ??
+        resolvedDirs[key] ??
+        "";
+      if (!displayPath.trim()) {
+        toast.error(
+          t("settings.openFolderEmpty", {
+            defaultValue: "配置目录路径为空",
+          }),
+        );
+        return;
+      }
+      try {
+        await settingsApi.openDirectoryPath(displayPath);
+      } catch (error) {
+        // 打开失败仅提示错误，不改动当前路径状态。
+        toast.error(
+          t("settings.openFolderFailed", {
+            defaultValue: "打开文件夹失败",
+          }),
+          { description: String(error) },
+        );
+      }
+    },
+    [settings, resolvedDirs, t],
+  );
+
+  const openAppConfigDir = useCallback(async () => {
+    const displayPath = resolvedDirs.appConfig ?? "";
+    if (!displayPath.trim()) {
+      toast.error(
+        t("settings.openFolderEmpty", {
+          defaultValue: "配置目录路径为空",
+        }),
+      );
+      return;
+    }
+    try {
+      await settingsApi.openDirectoryPath(displayPath);
+    } catch (error) {
+      toast.error(
+        t("settings.openFolderFailed", {
+          defaultValue: "打开文件夹失败",
+        }),
+        { description: String(error) },
+      );
+    }
+  }, [resolvedDirs.appConfig, t]);
+
+  const openPiDirectory = useCallback(async () => {
+    const displayPath = resolvedDirs.pi ?? "";
+    if (!displayPath.trim()) {
+      toast.error(
+        t("settings.openFolderEmpty", {
+          defaultValue: "配置目录路径为空",
+        }),
+      );
+      return;
+    }
+    try {
+      await settingsApi.openDirectoryPath(displayPath);
+    } catch (error) {
+      toast.error(t("settings.openFolderFailed", { defaultValue: "打开失败" }));
+      console.error("[useDirectorySettings] Failed to open pi dir", error);
+    }
+  }, [resolvedDirs.pi, t]);
+
   return {
-    appConfigDir,
     resolvedDirs,
     isLoading,
-    initialAppConfigDir: initialAppConfigDirRef.current,
     updateDirectory,
-    updateAppConfigDir,
     browseDirectory,
-    browseAppConfigDir,
     resetDirectory,
-    resetAppConfigDir,
     resetAllDirectories,
+    openDirectory,
+    openAppConfigDir,
+    openPiDirectory,
   };
 }

@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Zap, Loader2, Plus, X, AlertCircle, Save } from "lucide-react";
 import type { AppId } from "@/lib/api";
@@ -17,6 +23,7 @@ const ENDPOINT_TIMEOUT_SECS: Record<AppId, number> = {
   opencode: 8,
   openclaw: 8,
   hermes: 8,
+  pi: 8,
 };
 
 interface TestResult {
@@ -73,12 +80,13 @@ const buildInitialEntries = (
     });
   };
 
-  candidates.forEach(addCandidate);
-
+  // 104：当前供应商 baseUrl 恒为第一候选（Q6=A，与 Claude/Codex 同规则）
   const selectedUrl = normalizeEndpointUrl(selected);
-  if (selectedUrl && !map.has(selectedUrl)) {
+  if (selectedUrl) {
     addCandidate({ url: selectedUrl, isCustom: true });
   }
+
+  candidates.forEach(addCandidate);
 
   return Array.from(map.values());
 };
@@ -99,6 +107,14 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
   const [entries, setEntries] = useState<EndpointEntry[]>(() =>
     buildInitialEntries(initialEndpoints, value),
   );
+  // 111：pi 侧组件常驻挂载，打开时 value 可能刚变化——每次可见时把当前 value 补为第一候选
+  const prevVisibleRef = useRef(visible);
+  useEffect(() => {
+    if (visible && !prevVisibleRef.current) {
+      setEntries((prev) => buildInitialEntries(prev, value));
+    }
+    prevVisibleRef.current = visible;
+  }, [visible, value]);
   const [customUrl, setCustomUrl] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [isTesting, setIsTesting] = useState(false);
@@ -579,7 +595,7 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
                     <div
                       className={`h-1.5 w-1.5 flex-shrink-0 rounded-full transition ${
                         isSelected
-                          ? "bg-blue-500 dark:bg-blue-400"
+                          ? "bg-primary"
                           : "bg-gray-300 dark:bg-gray-700"
                       }`}
                     />

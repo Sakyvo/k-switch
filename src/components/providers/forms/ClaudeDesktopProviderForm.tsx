@@ -92,7 +92,6 @@ export interface ClaudeDesktopProviderFormProps {
   initialData?: {
     name?: string;
     websiteUrl?: string;
-    notes?: string;
     settingsConfig?: Record<string, unknown>;
     category?: ProviderCategory;
     meta?: ProviderMeta;
@@ -117,7 +116,7 @@ const CLAUDE_ROUTE_PREFIX = "claude-";
 const ANTHROPIC_CLAUDE_ROUTE_PREFIX = "anthropic/claude-";
 const LEGACY_ONE_M_MARKER = "[1m]";
 const ROLE_ROUTE_IDS = CLAUDE_DESKTOP_ROLE_ROUTE_IDS;
-const ROLE_ORDER: RouteRole[] = ["sonnet", "opus", "haiku"];
+const FALLBACK_ROLE_ORDER: RouteRole[] = ["sonnet", "opus", "haiku", "fable"];
 const NON_ANTHROPIC_ROUTE_MARKERS = [
   "ark-code",
   "astron",
@@ -178,6 +177,7 @@ function routeRoleFromId(route: string): RouteRole {
   const normalized = route.trim().toLowerCase();
   if (normalized.includes("opus")) return "opus";
   if (normalized.includes("haiku")) return "haiku";
+  if (normalized.includes("fable")) return "fable";
   return "sonnet";
 }
 
@@ -193,7 +193,7 @@ function routeIdForRole(role: RouteRole, usedRoutes: Set<string>) {
 }
 
 function fallbackCatalogRouteId(usedRoutes: Set<string>) {
-  const role = ROLE_ORDER.find((candidate) => {
+  const role = FALLBACK_ROLE_ORDER.find((candidate) => {
     const route = ROLE_ROUTE_IDS[candidate];
     return !usedRoutes.has(route);
   });
@@ -239,9 +239,10 @@ function isClaudeSafeRoute(route: string) {
       (prefix) =>
         normalized.startsWith(prefix) && normalized.length > prefix.length,
     ) ||
-    ["sonnet", "opus", "haiku"].includes(normalized) ||
+    ["sonnet", "opus", "fable", "haiku"].includes(normalized) ||
     normalized.startsWith("sonnet-") ||
     normalized.startsWith("opus-") ||
+    normalized.startsWith("fable-") ||
     normalized.startsWith("haiku-");
   return (
     hasAllowedShape &&
@@ -351,6 +352,9 @@ export function ClaudeDesktopProviderForm({
     queryKey: ["claudeDesktopDefaultRoutes"],
     queryFn: () => providersApi.getClaudeDesktopDefaultRoutes(),
   });
+  const supportsFable = defaultRoutes.some(
+    (route) => route.envKey === "ANTHROPIC_DEFAULT_FABLE_MODEL",
+  );
   const defaultProxyRouteRows = useMemo(
     () =>
       defaultRouteRows(
@@ -364,7 +368,6 @@ export function ClaudeDesktopProviderForm({
     () => ({
       name: initialData?.name ?? "",
       websiteUrl: initialData?.websiteUrl ?? "",
-      notes: initialData?.notes ?? "",
       settingsConfig: JSON.stringify(
         initialData?.settingsConfig ?? { env: {} },
         null,
@@ -386,13 +389,16 @@ export function ClaudeDesktopProviderForm({
     onSubmittingChange?.(form.formState.isSubmitting || isFetchingModels);
   }, [form.formState.isSubmitting, isFetchingModels, onSubmittingChange]);
 
+  const isEditMode = Boolean(initialData);
   const presetEntries = useMemo<PresetEntry[]>(
     () =>
-      claudeDesktopProviderPresets.map((preset, index) => ({
-        id: `claude-desktop-${index}`,
-        preset,
-      })),
-    [],
+      claudeDesktopProviderPresets
+        .filter((p) => isEditMode || p.category === "official")
+        .map((preset, index) => ({
+          id: `claude-desktop-${index}`,
+          preset,
+        })),
+    [isEditMode],
   );
 
   const presetCategoryLabels: Record<string, string> = useMemo(
@@ -420,9 +426,6 @@ export function ClaudeDesktopProviderForm({
   const applyDesktopPreset = (preset: ClaudeDesktopProviderPreset) => {
     form.setValue("name", preset.nameKey ? t(preset.nameKey) : preset.name);
     form.setValue("websiteUrl", preset.websiteUrl);
-    form.setValue("notes", "");
-    form.setValue("icon", preset.icon ?? "");
-    form.setValue("iconColor", preset.iconColor ?? "");
 
     setBaseUrl(preset.baseUrl);
     setApiKey("");
@@ -577,7 +580,6 @@ export function ClaudeDesktopProviderForm({
         ...values,
         name: values.name.trim(),
         websiteUrl: values.websiteUrl?.trim() ?? "",
-        notes: values.notes?.trim() ?? "",
         settingsConfig: JSON.stringify(settingsConfig, null, 2),
         meta,
         presetId: activePreset?.id,
@@ -706,7 +708,6 @@ export function ClaudeDesktopProviderForm({
       ...values,
       name: values.name.trim(),
       websiteUrl: values.websiteUrl?.trim() ?? "",
-      notes: values.notes?.trim() ?? "",
       settingsConfig: JSON.stringify(settingsConfig, null, 2),
       meta,
       presetId: activePreset?.id,
@@ -917,7 +918,7 @@ export function ClaudeDesktopProviderForm({
                     <p className="text-xs leading-relaxed text-muted-foreground">
                       {t("claudeDesktop.routeMapHint", {
                         defaultValue:
-                          "选择模型角色后，CC Switch 会自动生成 Claude Desktop 兼容路由；菜单显示名可以写 DeepSeek、Kimi 等品牌模型，实际请求模型按右侧填写内容发送。",
+                          "选择模型角色后，K Switch 会自动生成 Claude Desktop 兼容路由；菜单显示名可以写 DeepSeek、Kimi 等品牌模型，实际请求模型按右侧填写内容发送。",
                       })}
                     </p>
                   </div>
@@ -960,14 +961,21 @@ export function ClaudeDesktopProviderForm({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="sonnet">
-                            {t("claudeDesktop.routeRoleSonnet", {
-                              defaultValue: "Sonnet",
-                            })}
-                          </SelectItem>
+                          {supportsFable && (
+                            <SelectItem value="fable">
+                              {t("claudeDesktop.routeRoleFable", {
+                                defaultValue: "Fable",
+                              })}
+                            </SelectItem>
+                          )}
                           <SelectItem value="opus">
                             {t("claudeDesktop.routeRoleOpus", {
                               defaultValue: "Opus",
+                            })}
+                          </SelectItem>
+                          <SelectItem value="sonnet">
+                            {t("claudeDesktop.routeRoleSonnet", {
+                              defaultValue: "Sonnet",
                             })}
                           </SelectItem>
                           <SelectItem value="haiku">

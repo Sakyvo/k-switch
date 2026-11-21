@@ -14,20 +14,76 @@ export function formatJSON(value: string): string {
 }
 
 /**
- * 智能解析 MCP JSON 配置
- * 支持两种格式：
- * 1. 纯配置对象：{ "command": "npx", "args": [...], ... }
- * 2. 带键名包装：  "server-name": { "command": "npx", ... }  或  { "server-name": {...} }
- *
- * @param jsonText - JSON 字符串
- * @returns { id?: string, config: object, formattedConfig: string }
- * @throws 如果 JSON 格式无效
+ * 拆分整行命令字符串为 command + args（尊重双引号包裹的片段）。
+ * 用于官方示例常见的 Cursor 风格 `"command": "npx -y mcp-remote https://…"`。
  */
-export function parseSmartMcpJson(jsonText: string): {
-  id?: string;
-  config: any;
-  formattedConfig: string;
+export function splitCommandLine(input: string): {
+  command: string;
+  args: string[];
 } {
+  const tokens: string[] = [];
+  const re = /"([^"]*)"|(\S+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(input)) !== null) {
+    tokens.push(m[1] !== undefined ? m[1] : m[2]);
+  }
+  const [command = "", ...args] = tokens;
+  return { command, args };
+}
+
+/**
+ * 规范化单个 MCP 服务器定义（095）：
+ * - command 为整行字符串且未携带 args 时，拆分为 command + args；
+ * - 仅含 url 而无 command/type 时，推断为 http 远程服务器。
+ * 其余字段原样保留。
+ */
+export function normalizeMcpSpec(spec: unknown): unknown {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) return spec;
+  const out: Record<string, unknown> = { ...(spec as Record<string, unknown>) };
+
+  const argsIsEmpty = !Array.isArray(out.args) || out.args.length === 0;
+  if (
+    typeof out.command === "string" &&
+    /\s/.test(out.command.trim()) &&
+    argsIsEmpty
+  ) {
+    const { command, args } = splitCommandLine(out.command);
+    out.command = command;
+    out.args = args;
+  }
+
+  const hasCommand =
+    typeof out.command === "string" && out.command.trim().length > 0;
+  if (
+    !out.type &&
+    !hasCommand &&
+    typeof out.url === "string" &&
+    out.url.trim()
+  ) {
+    return { type: "http", ...out };
+  }
+  return out;
+}
+
+export interface SmartMcpParseResult {
+  /** 单服务器形态：从包装键推出的服务器 id */
+  id?: string;
+  /** 单服务器形态：规范化后的服务器配置 */
+  config?: any;
+  /** mcpServers 包装形态：逐条规范化后的服务器清单（可能为空） */
+  multi?: Array<{ id: string; config: any }>;
+  formattedConfig: string;
+}
+
+/**
+ * 智能解析 MCP JSON 配置
+ * 支持形态：
+ * 1. 官方整份：`{ "mcpServers": { "名称": {...}, ... } }`——单个解包，多个进 multi 清单
+ * 2. 键名包装：`"server-name": {...}` 或 `{ "server-name": {...} }`
+ * 3. 裸配置对象：`{ "command": "npx", "args": [...], ... }`
+ * 所有形态的服务器定义都经过 normalizeMcpSpec 规范化。
+ */
+export function parseSmartMcpJson(jsonText: string): SmartMcpParseResult {
   let trimmed = jsonText.trim();
   if (!trimmed) {
     return { config: {}, formattedConfig: "" };
@@ -40,7 +96,43 @@ export function parseSmartMcpJson(jsonText: string): {
 
   const parsed = JSON.parse(trimmed);
 
-  // 如果是单键对象且值是对象，提取键名和配置
+  // 官方 mcpServers 整份配置
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    !Array.isArray(parsed) &&
+    Object.prototype.hasOwnProperty.call(parsed, "mcpServers")
+  ) {
+    const inner = (parsed as Record<string, unknown>).mcpServers;
+    if (!inner || typeof inner !== "object" || Array.isArray(inner)) {
+      // 形状不合法：原样交给既有 JSON 校验报错
+      return { config: parsed, formattedConfig: JSON.stringify(parsed) };
+    }
+    const entries = Object.entries(inner as Record<string, unknown>).filter(
+      ([, v]) => v && typeof v === "object" && !Array.isArray(v),
+    );
+    if (entries.length === 0) {
+      return { multi: [], formattedConfig: "" };
+    }
+    const normalized = entries.map(([id, v]) => ({
+      id,
+      config: normalizeMcpSpec(v),
+    }));
+    if (normalized.length === 1) {
+      const only = normalized[0];
+      return {
+        id: only.id,
+        config: only.config,
+        formattedConfig: JSON.stringify(only.config, null, 2),
+      };
+    }
+    return {
+      multi: normalized,
+      formattedConfig: JSON.stringify(parsed, null, 2),
+    };
+  }
+
+  // 单键对象包装：提取键名和配置
   const keys = Object.keys(parsed);
   if (
     keys.length === 1 &&
@@ -49,7 +141,7 @@ export function parseSmartMcpJson(jsonText: string): {
     !Array.isArray(parsed[keys[0]])
   ) {
     const id = keys[0];
-    const config = parsed[id];
+    const config = normalizeMcpSpec(parsed[id]);
     return {
       id,
       config,
@@ -57,10 +149,11 @@ export function parseSmartMcpJson(jsonText: string): {
     };
   }
 
-  // 否则直接使用
+  // 裸配置对象
+  const config = normalizeMcpSpec(parsed);
   return {
-    config: parsed,
-    formattedConfig: JSON.stringify(parsed, null, 2),
+    config,
+    formattedConfig: JSON.stringify(config, null, 2),
   };
 }
 

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=K Switch
+Comment=Stable provider switcher for Claude Code, Codex & Gemini CLI
+Exec=k-switch
+Icon=com.kswitch.app
+Terminal=false
+Categories=Utility;Development;
+StartupNotify=true

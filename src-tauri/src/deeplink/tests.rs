@@ -2,14 +2,11 @@
 
 use super::mcp::parse_mcp_apps;
 use super::parser::parse_deeplink_url;
-use super::prompt::import_prompt_from_deeplink;
 use super::provider::parse_and_merge_config;
 use super::utils::{infer_homepage_from_endpoint, validate_url};
 use super::DeepLinkImportRequest;
 use crate::AppType;
-use crate::{store::AppState, Database};
 use base64::prelude::*;
-use std::sync::Arc;
 
 // =============================================================================
 // Parser Tests
@@ -17,7 +14,7 @@ use std::sync::Arc;
 
 #[test]
 fn test_parse_valid_claude_deeplink() {
-    let url = "ccswitch://v1/import?resource=provider&app=claude&name=Test%20Provider&homepage=https%3A%2F%2Fexample.com&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-test-123&icon=claude";
+    let url = "k-switch://v1/import?resource=provider&app=claude&name=Test%20Provider&homepage=https%3A%2F%2Fexample.com&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-test-123";
 
     let request = parse_deeplink_url(url).unwrap();
 
@@ -31,12 +28,11 @@ fn test_parse_valid_claude_deeplink() {
         Some("https://api.example.com".to_string())
     );
     assert_eq!(request.api_key, Some("sk-test-123".to_string()));
-    assert_eq!(request.icon, Some("claude".to_string()));
 }
 
 #[test]
 fn test_parse_deeplink_with_notes() {
-    let url = "ccswitch://v1/import?resource=provider&app=codex&name=Codex&homepage=https%3A%2F%2Fcodex.com&endpoint=https%3A%2F%2Fapi.codex.com&apiKey=key123&notes=Test%20notes";
+    let url = "k-switch://v1/import?resource=provider&app=codex&name=Codex&homepage=https%3A%2F%2Fcodex.com&endpoint=https%3A%2F%2Fapi.codex.com&apiKey=key123&notes=Test%20notes";
 
     let request = parse_deeplink_url(url).unwrap();
 
@@ -54,7 +50,7 @@ fn test_parse_invalid_scheme() {
 
 #[test]
 fn test_parse_unsupported_version() {
-    let url = "ccswitch://v2/import?resource=provider&app=claude&name=Test";
+    let url = "k-switch://v2/import?resource=provider&app=claude&name=Test";
 
     let result = parse_deeplink_url(url);
     assert!(result.is_err());
@@ -67,7 +63,7 @@ fn test_parse_unsupported_version() {
 #[test]
 fn test_parse_missing_required_field() {
     // Name is still required even in v3.8+ (only homepage/endpoint/apiKey are optional)
-    let url = "ccswitch://v1/import?resource=provider&app=claude";
+    let url = "k-switch://v1/import?resource=provider&app=claude";
 
     let result = parse_deeplink_url(url);
     assert!(result.is_err());
@@ -129,7 +125,6 @@ fn test_build_gemini_provider_with_model() {
         homepage: Some("https://example.com".to_string()),
         endpoint: Some("https://api.example.com".to_string()),
         api_key: Some("test-api-key".to_string()),
-        icon: None,
         model: Some("gemini-2.0-flash".to_string()),
         notes: None,
         haiku_model: None,
@@ -182,7 +177,6 @@ fn test_build_gemini_provider_without_model() {
         homepage: Some("https://example.com".to_string()),
         endpoint: Some("https://api.example.com".to_string()),
         api_key: Some("test-api-key".to_string()),
-        icon: None,
         model: None,
         notes: None,
         haiku_model: None,
@@ -230,7 +224,6 @@ fn test_parse_and_merge_config_claude() {
         homepage: None,
         endpoint: None,
         api_key: None,
-        icon: None,
         model: None,
         notes: None,
         haiku_model: None,
@@ -280,7 +273,6 @@ fn test_parse_and_merge_config_url_override() {
         homepage: None,
         endpoint: None,
         api_key: Some("sk-new".to_string()), // URL param should override
-        icon: None,
         model: None,
         notes: None,
         haiku_model: None,
@@ -317,30 +309,6 @@ fn test_parse_and_merge_config_url_override() {
 }
 
 // =============================================================================
-// Prompt Tests
-// =============================================================================
-
-#[test]
-fn test_import_prompt_allows_space_in_base64_content() {
-    let url = "ccswitch://v1/import?resource=prompt&app=codex&name=PromptPlus&content=Pj4+";
-    let request = parse_deeplink_url(url).unwrap();
-
-    // URL decoded content may have "+" become space
-    assert_eq!(request.content.as_deref(), Some("Pj4 "));
-
-    let db = Arc::new(Database::memory().expect("create memory db"));
-    let state = AppState::new(db.clone());
-
-    let prompt_id = import_prompt_from_deeplink(&state, request.clone()).expect("import prompt");
-
-    let prompts = state.db.get_prompts("codex").expect("get prompts");
-    let prompt = prompts.get(&prompt_id).expect("prompt saved");
-
-    assert_eq!(prompt.content, ">>>");
-    assert_eq!(prompt.name, request.name.unwrap());
-}
-
-// =============================================================================
 // MCP Tests
 // =============================================================================
 
@@ -361,21 +329,17 @@ fn test_parse_mcp_apps() {
 }
 
 #[test]
-fn test_parse_prompt_deeplink() {
+fn prompt_deeplink_returns_a_clear_unsupported_error() {
     let content = "Hello World";
     let content_b64 = BASE64_STANDARD.encode(content);
     let url = format!(
-        "ccswitch://v1/import?resource=prompt&app=claude&name=test&content={}&description=desc&enabled=true",
+        "k-switch://v1/import?resource=prompt&app=claude&name=test&content={}&description=desc&enabled=true",
         content_b64
     );
 
-    let request = parse_deeplink_url(&url).unwrap();
-    assert_eq!(request.resource, "prompt");
-    assert_eq!(request.app.unwrap(), "claude");
-    assert_eq!(request.name.unwrap(), "test");
-    assert_eq!(request.content.unwrap(), content_b64);
-    assert_eq!(request.description.unwrap(), "desc");
-    assert!(request.enabled.unwrap());
+    let error = parse_deeplink_url(&url).expect_err("prompt deep links are unsupported");
+    assert!(error.to_string().contains("not supported"));
+    assert!(error.to_string().contains("Prompt"));
 }
 
 #[test]
@@ -383,7 +347,7 @@ fn test_parse_mcp_deeplink() {
     let config = r#"{"mcpServers":{"test":{"command":"echo"}}}"#;
     let config_b64 = BASE64_STANDARD.encode(config);
     let url = format!(
-        "ccswitch://v1/import?resource=mcp&apps=claude,codex&config={}&enabled=true",
+        "k-switch://v1/import?resource=mcp&apps=claude,codex&config={}&enabled=true",
         config_b64
     );
 
@@ -396,7 +360,7 @@ fn test_parse_mcp_deeplink() {
 
 #[test]
 fn test_parse_skill_deeplink() {
-    let url = "ccswitch://v1/import?resource=skill&repo=owner/repo&directory=skills&branch=dev";
+    let url = "k-switch://v1/import?resource=skill&repo=owner/repo&directory=skills&branch=dev";
     let request = parse_deeplink_url(url).unwrap();
 
     assert_eq!(request.resource, "skill");
@@ -411,7 +375,7 @@ fn test_parse_skill_deeplink() {
 
 #[test]
 fn test_parse_multiple_endpoints_comma_separated() {
-    let url = "ccswitch://v1/import?resource=provider&app=claude&name=Test&endpoint=https%3A%2F%2Fapi1.example.com,https%3A%2F%2Fapi2.example.com,https%3A%2F%2Fapi3.example.com&apiKey=sk-test";
+    let url = "k-switch://v1/import?resource=provider&app=claude&name=Test&endpoint=https%3A%2F%2Fapi1.example.com,https%3A%2F%2Fapi2.example.com,https%3A%2F%2Fapi3.example.com&apiKey=sk-test";
 
     let request = parse_deeplink_url(url).unwrap();
 
@@ -426,7 +390,7 @@ fn test_parse_multiple_endpoints_comma_separated() {
 #[test]
 fn test_parse_single_endpoint_backward_compatible() {
     // Old format with single endpoint should still work
-    let url = "ccswitch://v1/import?resource=provider&app=claude&name=Test&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-test";
+    let url = "k-switch://v1/import?resource=provider&app=claude&name=Test&endpoint=https%3A%2F%2Fapi.example.com&apiKey=sk-test";
 
     let request = parse_deeplink_url(url).unwrap();
 
@@ -438,7 +402,7 @@ fn test_parse_single_endpoint_backward_compatible() {
 
 #[test]
 fn test_parse_endpoints_with_spaces_trimmed() {
-    let url = "ccswitch://v1/import?resource=provider&app=claude&name=Test&endpoint=https%3A%2F%2Fapi1.example.com%20,%20https%3A%2F%2Fapi2.example.com&apiKey=sk-test";
+    let url = "k-switch://v1/import?resource=provider&app=claude&name=Test&endpoint=https%3A%2F%2Fapi1.example.com%20,%20https%3A%2F%2Fapi2.example.com&apiKey=sk-test";
 
     let request = parse_deeplink_url(url).unwrap();
 
@@ -457,4 +421,29 @@ fn test_infer_homepage_from_endpoint_without_homepage() {
         infer_homepage_from_endpoint("https://cubence.com"),
         Some("https://cubence.com".to_string())
     );
+}
+
+// =============================================================================
+// ADR 0010：用量查询参数兼容但忽略
+// =============================================================================
+
+#[test]
+fn test_usage_params_are_parsed_but_ignored_on_import() {
+    use super::provider::build_provider_from_request;
+
+    // 深链仍可解析 usage* 参数（不因参数存在而报错）
+    let url = "k-switch://v1/import?resource=provider&app=gemini&name=UsageCompat&endpoint=https://api.example.com&apiKey=k-1&usageScript=c2NyaXB0&usageEnabled=true&usageAutoInterval=15";
+    let request = parse_deeplink_url(url).expect("deeplink with usageScript should still parse");
+    assert!(request.usage_script.is_some());
+    assert_eq!(request.usage_enabled, Some(true));
+    assert_eq!(request.usage_auto_interval, Some(15));
+
+    // 但导入后的供应商 meta 与 usage 查询无关（字段不再写入）
+    let provider = build_provider_from_request(&AppType::Gemini, &request).unwrap();
+    let usage_present = provider
+        .meta
+        .as_ref()
+        .and_then(|m| m.usage_script.as_ref())
+        .is_some();
+    assert!(!usage_present, "ADR 0010: usage_script 不应写入供应商 meta");
 }

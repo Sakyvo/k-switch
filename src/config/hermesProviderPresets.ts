@@ -35,7 +35,7 @@ export function isHermesReadOnlyProvider(settingsConfig: unknown): boolean {
  *
  * ```yaml
  * models:
- *   anthropic/claude-opus-4-7:
+ *   anthropic/claude-opus-5-5:
  *     context_length: 200000
  * ```
  *
@@ -250,12 +250,12 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_mode: "chat_completions",
       models: [
         {
-          id: "anthropic/claude-opus-4-7",
+          id: "anthropic/claude-opus-5-5",
           name: "Claude Opus 4.7",
           context_length: 1000000,
         },
         {
-          id: "anthropic/claude-sonnet-4-6",
+          id: "anthropic/claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           context_length: 1000000,
         },
@@ -280,7 +280,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "openrouter",
     iconColor: "#6366F1",
     suggestedDefaults: {
-      model: { default: "anthropic/claude-opus-4-7", provider: "openrouter" },
+      model: { default: "anthropic/claude-opus-5-5", provider: "openrouter" },
     },
   },
   {
@@ -733,8 +733,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -743,7 +743,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "packycode",
     icon: "packycode",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "packycode" },
+      model: { default: "claude-opus-5-5", provider: "packycode" },
     },
   },
   {
@@ -756,8 +756,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -767,7 +767,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "cubence",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "cubence" },
+      model: { default: "claude-opus-5-5", provider: "cubence" },
     },
   },
   {
@@ -780,8 +780,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
       ],
     },
@@ -797,7 +797,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       },
     },
     suggestedDefaults: {
-      model: { default: "claude-sonnet-4-6", provider: "claudecn" },
+      model: { default: "claude-sonnet-5-5", provider: "claudecn" },
     },
   },
   {
@@ -810,8 +810,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
       ],
     },
@@ -827,7 +827,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       },
     },
     suggestedDefaults: {
-      model: { default: "claude-sonnet-4-6", provider: "runapi" },
+      model: { default: "claude-sonnet-5-5", provider: "runapi" },
     },
   },
   {
@@ -840,8 +840,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -851,7 +851,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "aigocode",
     iconColor: "#5B7FFF",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "aigocode" },
+      model: { default: "claude-opus-5-5", provider: "aigocode" },
     },
   },
   {
@@ -864,8 +864,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -875,7 +875,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "rc",
     iconColor: "#E96B2C",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "rightcode" },
+      model: { default: "claude-opus-5-5", provider: "rightcode" },
     },
   },
   {
@@ -888,8 +888,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -899,7 +899,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "aicodemirror",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "aicodemirror" },
+      model: { default: "claude-opus-5-5", provider: "aicodemirror" },
     },
   },
   {
@@ -912,8 +912,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -923,7 +923,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "aicoding",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "aicoding" },
+      model: { default: "claude-opus-5-5", provider: "aicoding" },
     },
   },
   {
@@ -936,8 +936,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -947,7 +947,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "crazyrouter",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "crazyrouter" },
+      model: { default: "claude-opus-5-5", provider: "crazyrouter" },
     },
   },
   {
@@ -960,8 +960,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -971,7 +971,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "sssaicode",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "sssaicode" },
+      model: { default: "claude-opus-5-5", provider: "sssaicode" },
     },
   },
   {
@@ -1028,8 +1028,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -1039,7 +1039,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "micu",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "micu" },
+      model: { default: "claude-opus-5-5", provider: "micu" },
     },
   },
   {
@@ -1052,8 +1052,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -1063,7 +1063,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "ctok",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "ctok" },
+      model: { default: "claude-opus-5-5", provider: "ctok" },
     },
   },
   {
@@ -1076,8 +1076,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -1085,7 +1085,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "eflowcode",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "eflowcode" },
+      model: { default: "claude-opus-5-5", provider: "eflowcode" },
     },
   },
   {
@@ -1097,8 +1097,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         { id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5" },
       ],
     },
@@ -1107,7 +1107,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "lionccapi",
     icon: "lioncc",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "lionccapi" },
+      model: { default: "claude-opus-5-5", provider: "lionccapi" },
     },
   },
   {
@@ -1198,8 +1198,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
-        { id: "claude-opus-4-7", name: "Claude Opus 4.7" },
-        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { id: "claude-opus-5-5", name: "Claude Opus 4.7" },
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 4.6" },
         {
           id: "claude-haiku-4-5-20251001",
           name: "Claude Haiku 4.5",
@@ -1209,7 +1209,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     category: "aggregator",
     icon: "pipellm",
     suggestedDefaults: {
-      model: { default: "claude-opus-4-7", provider: "pipellm" },
+      model: { default: "claude-opus-5-5", provider: "pipellm" },
     },
   },
   {

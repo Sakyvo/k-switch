@@ -2,11 +2,27 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettingsQuery } from "@/lib/query";
 import type { Settings } from "@/types";
+import { LANGUAGE_STORAGE_KEY } from "@/config/liteIdentity";
+import {
+  DEFAULT_PAGE_ANIMATION_SPEED,
+  normalizePageAnimationSpeed,
+} from "@/lib/animationSpeed";
 
 type Language = "zh" | "en" | "ja";
 
-export type SettingsFormState = Omit<Settings, "language"> & {
+export type SettingsFormState = Omit<
+  Settings,
+  | "language"
+  | "trayMenuOnLeftClick"
+  | "pageAnimations"
+  | "pageAnimationSpeed"
+  | "piProfilesAutoUpdate"
+> & {
   language: Language;
+  trayMenuOnLeftClick: boolean;
+  pageAnimations: boolean;
+  pageAnimationSpeed: number;
+  piProfilesAutoUpdate: boolean;
 };
 
 const normalizeLanguage = (lang?: string | null): Language => {
@@ -51,7 +67,7 @@ export function useSettingsForm(): UseSettingsFormResult {
 
   const readPersistedLanguage = useCallback((): Language => {
     if (typeof window !== "undefined") {
-      const stored = window.localStorage.getItem("language");
+      const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
       if (stored === "en" || stored === "zh" || stored === "ja") {
         return stored as Language;
       }
@@ -80,12 +96,13 @@ export function useSettingsForm(): UseSettingsFormResult {
     const normalized: SettingsFormState = {
       ...data,
       showInTray: data.showInTray ?? true,
+      trayMenuOnLeftClick: data.trayMenuOnLeftClick ?? true,
+      pageAnimations: data.pageAnimations ?? true,
+      pageAnimationSpeed: normalizePageAnimationSpeed(data.pageAnimationSpeed),
+      piProfilesAutoUpdate: data.piProfilesAutoUpdate ?? true,
       minimizeToTrayOnClose: data.minimizeToTrayOnClose ?? true,
       useAppWindowControls: data.useAppWindowControls ?? false,
-      enableClaudePluginIntegration:
-        data.enableClaudePluginIntegration ?? false,
       silentStartup: data.silentStartup ?? false,
-      skipClaudeOnboarding: data.skipClaudeOnboarding ?? false,
       claudeConfigDir: sanitizeDir(data.claudeConfigDir),
       codexConfigDir: sanitizeDir(data.codexConfigDir),
       geminiConfigDir: sanitizeDir(data.geminiConfigDir),
@@ -106,6 +123,10 @@ export function useSettingsForm(): UseSettingsFormResult {
           prev ??
           ({
             showInTray: true,
+            trayMenuOnLeftClick: true,
+            pageAnimations: true,
+            pageAnimationSpeed: DEFAULT_PAGE_ANIMATION_SPEED,
+            piProfilesAutoUpdate: true,
             minimizeToTrayOnClose: true,
             useAppWindowControls: false,
             enableClaudePluginIntegration: false,
@@ -141,12 +162,15 @@ export function useSettingsForm(): UseSettingsFormResult {
       const normalized: SettingsFormState = {
         ...serverData,
         showInTray: serverData.showInTray ?? true,
+        trayMenuOnLeftClick: serverData.trayMenuOnLeftClick ?? true,
+        pageAnimations: serverData.pageAnimations ?? true,
+        pageAnimationSpeed: normalizePageAnimationSpeed(
+          serverData.pageAnimationSpeed,
+        ),
+        piProfilesAutoUpdate: serverData.piProfilesAutoUpdate ?? true,
         minimizeToTrayOnClose: serverData.minimizeToTrayOnClose ?? true,
         useAppWindowControls: serverData.useAppWindowControls ?? false,
-        enableClaudePluginIntegration:
-          serverData.enableClaudePluginIntegration ?? false,
         silentStartup: serverData.silentStartup ?? false,
-        skipClaudeOnboarding: serverData.skipClaudeOnboarding ?? false,
         claudeConfigDir: sanitizeDir(serverData.claudeConfigDir),
         codexConfigDir: sanitizeDir(serverData.codexConfigDir),
         geminiConfigDir: sanitizeDir(serverData.geminiConfigDir),

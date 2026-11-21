@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   useMutation,
   useQuery,
@@ -12,9 +14,143 @@ import {
   type InstalledSkill,
   type SkillUpdateInfo,
   type SkillsShSearchResult,
+  type SkillVariant,
+  type DistributionMode,
+  type DistributionTarget,
+  type RetargetReport,
 } from "@/lib/api/skills";
 import type { AppId } from "@/lib/api/types";
 import { mergeImportedSkills } from "@/hooks/useSkills.helpers";
+
+export const SKILL_DISCOVERY_QUERY_KEY = ["skills", "discovered"] as const;
+
+const SKILL_DISCOVERY_CHANGED_EVENT = "skill-discovery-changed";
+
+/**
+ * 磁盘上的 Skill 变体
+ *
+ * 页面挂载即读盘，可见期间监听外部变化，卸载时停止监听——不在后台常驻扫描。
+ */
+export function useDiscoveredSkillVariants() {
+  const queryClient = useQueryClient();
+
+  const query = useQuery<SkillVariant[]>({
+    queryKey: [...SKILL_DISCOVERY_QUERY_KEY],
+    queryFn: () => skillsApi.discoverVariants(),
+    staleTime: 0,
+  });
+
+  useEffect(() => {
+    let disposed = false;
+    let watchId: number | null = null;
+    let unlisten: (() => void) | undefined;
+
+    const start = async () => {
+      unlisten = await listen(SKILL_DISCOVERY_CHANGED_EVENT, () => {
+        void queryClient.invalidateQueries({
+          queryKey: [...SKILL_DISCOVERY_QUERY_KEY],
+        });
+      });
+      if (disposed) {
+        unlisten?.();
+        unlisten = undefined;
+        return;
+      }
+      watchId = await skillsApi.watchDiscovery();
+      if (disposed && watchId !== null) {
+        void skillsApi.unwatchDiscovery(watchId);
+        watchId = null;
+      }
+    };
+
+    void start();
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+      if (watchId !== null) {
+        void skillsApi.unwatchDiscovery(watchId);
+      }
+    };
+  }, [queryClient]);
+
+  return query;
+}
+
+/**
+ * 共享 Skill 位置的接管状态
+ *
+ * 命令本身幂等：已完成时立即返回；仍有失败项时再次调用即为重试。
+ */
+export function useSkillRetargetStatus() {
+  return useQuery<RetargetReport>({
+    queryKey: ["skills", "retarget"],
+    queryFn: () => skillsApi.retryRetarget(),
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * 显式分发一个 Skill 变体到选定位置
+ */
+export function useDistributeSkillVariant() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      contentHash,
+      source,
+      targets,
+      mode,
+    }: {
+      contentHash: string;
+      source: string;
+      targets: DistributionTarget[];
+      mode: DistributionMode;
+    }) => skillsApi.distributeVariant(contentHash, source, targets, mode),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: [...SKILL_DISCOVERY_QUERY_KEY],
+      });
+    },
+  });
+}
+
+/**
+ * 从单个位置移除一个 Skill 实例
+ */
+export function useRemoveSkillInstance() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (path: string) => skillsApi.removeInstance(path),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: [...SKILL_DISCOVERY_QUERY_KEY],
+      });
+    },
+  });
+}
+
+/**
+ * 彻底删除一个 Skill 变体：移除它在所有应用中的全部磁盘实例
+ */
+export function useDeleteSkillVariant() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      contentHash,
+      paths,
+    }: {
+      contentHash: string;
+      paths: string[];
+    }) => skillsApi.deleteVariantEverywhere(contentHash, paths),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: [...SKILL_DISCOVERY_QUERY_KEY],
+      });
+      queryClient.invalidateQueries({ queryKey: ["skills", "installed"] });
+    },
+  });
+}
 
 /**
  * 查询所有已安装的 Skills

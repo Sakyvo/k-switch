@@ -15,6 +15,7 @@ export default defineConfig({
     globals: true,
     coverage: {
       reporter: ["text", "lcov"],
+      reportsDirectory: ".target/vitest/coverage",
     },
   },
 });

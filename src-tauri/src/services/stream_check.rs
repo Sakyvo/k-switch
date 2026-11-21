@@ -3,6 +3,7 @@
 //! 使用流式 API 进行快速健康检查，只需接收首个 chunk 即判定成功。
 
 use futures::StreamExt;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -57,9 +58,9 @@ impl Default for StreamCheckConfig {
             timeout_secs: 45,
             max_retries: 2,
             degraded_threshold_ms: 6000,
-            claude_model: "claude-haiku-4-5-20251001".to_string(),
-            codex_model: "gpt-5.4@low".to_string(),
-            gemini_model: "gemini-3-flash-preview".to_string(),
+            claude_model: "claude-opus-5.5".to_string(),
+            codex_model: "gpt-6-astra@low".to_string(),
+            gemini_model: "gemini-3.8-flash-preview".to_string(),
             test_prompt: default_test_prompt(),
         }
     }
@@ -155,7 +156,8 @@ impl StreamCheckService {
 
     /// 合并供应商单独配置和全局配置
     ///
-    /// 如果供应商配置了 meta.testConfig 且 enabled 为 true，则使用供应商配置覆盖全局配置
+    /// `enabled` only controls the separate request parameters. The provider
+    /// model target is resolved independently by `resolve_test_model`.
     fn merge_provider_config(
         provider: &Provider,
         global_config: &StreamCheckConfig,
@@ -173,18 +175,9 @@ impl StreamCheckService {
                 degraded_threshold_ms: tc
                     .degraded_threshold_ms
                     .unwrap_or(global_config.degraded_threshold_ms),
-                claude_model: tc
-                    .test_model
-                    .clone()
-                    .unwrap_or_else(|| global_config.claude_model.clone()),
-                codex_model: tc
-                    .test_model
-                    .clone()
-                    .unwrap_or_else(|| global_config.codex_model.clone()),
-                gemini_model: tc
-                    .test_model
-                    .clone()
-                    .unwrap_or_else(|| global_config.gemini_model.clone()),
+                claude_model: global_config.claude_model.clone(),
+                codex_model: global_config.codex_model.clone(),
+                gemini_model: global_config.gemini_model.clone(),
                 test_prompt: tc
                     .test_prompt
                     .clone()
@@ -241,6 +234,9 @@ impl StreamCheckService {
 
         let result = match app_type {
             AppType::Claude | AppType::ClaudeDesktop => {
+                // 供应商级自定义请求头（pi 供应商母配置的 `headers`）参与本
+                // 次测试；只在内存请求里生效，不写回任何配置。
+                let extra_headers = Self::extract_settings_headers(provider);
                 Self::check_claude_stream(
                     &client,
                     &base_url,
@@ -250,7 +246,7 @@ impl StreamCheckService {
                     request_timeout,
                     provider,
                     claude_api_format_override.as_deref(),
-                    None,
+                    extra_headers,
                 )
                 .await
             }
@@ -267,6 +263,7 @@ impl StreamCheckService {
                 .await
             }
             AppType::Gemini => {
+                let extra_headers = Self::extract_settings_headers(provider);
                 Self::check_gemini_stream(
                     &client,
                     &base_url,
@@ -274,7 +271,7 @@ impl StreamCheckService {
                     &model_to_test,
                     test_prompt,
                     request_timeout,
-                    None,
+                    extra_headers,
                 )
                 .await
             }
@@ -291,6 +288,15 @@ impl StreamCheckService {
             config.degraded_threshold_ms,
             &model_to_test,
         ))
+    }
+
+    /// 写入请求头：同名（不区分大小写）替换而不是追加，避免重复发送。
+    fn set_header(map: &mut HeaderMap, name: &str, value: &str) {
+        let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value))
+        else {
+            return;
+        };
+        map.insert(name, value);
     }
 
     /// Claude 流式检查
@@ -382,58 +388,77 @@ impl StreamCheckService {
             anthropic_body
         };
 
-        let mut request_builder = client.post(&url);
+        let mut header_map = reqwest::header::HeaderMap::new();
 
         if is_github_copilot {
             // 生成请求追踪 ID
             let request_id = uuid::Uuid::new_v4().to_string();
-            request_builder = request_builder
-                .header("authorization", format!("Bearer {}", auth.api_key))
-                .header("content-type", "application/json")
-                .header("accept", "text/event-stream")
-                .header("accept-encoding", "identity")
-                .header("user-agent", copilot_auth::COPILOT_USER_AGENT)
-                .header("editor-version", copilot_auth::COPILOT_EDITOR_VERSION)
-                .header(
-                    "editor-plugin-version",
-                    copilot_auth::COPILOT_PLUGIN_VERSION,
-                )
-                .header(
-                    "copilot-integration-id",
-                    copilot_auth::COPILOT_INTEGRATION_ID,
-                )
-                .header("x-github-api-version", copilot_auth::COPILOT_API_VERSION)
-                // 260401 新增copilot 的关键 headers
-                .header("openai-intent", "conversation-agent")
-                .header("x-initiator", "user")
-                .header("x-interaction-type", "conversation-agent")
-                .header("x-vscode-user-agent-library-version", "electron-fetch")
-                .header("x-request-id", &request_id)
-                .header("x-agent-task-id", &request_id);
+            Self::set_header(
+                &mut header_map,
+                "authorization",
+                &format!("Bearer {}", auth.api_key),
+            );
+            Self::set_header(&mut header_map, "content-type", "application/json");
+            Self::set_header(&mut header_map, "accept", "text/event-stream");
+            Self::set_header(&mut header_map, "accept-encoding", "identity");
+            Self::set_header(
+                &mut header_map,
+                "user-agent",
+                copilot_auth::COPILOT_USER_AGENT,
+            );
+            Self::set_header(
+                &mut header_map,
+                "editor-version",
+                copilot_auth::COPILOT_EDITOR_VERSION,
+            );
+            Self::set_header(
+                &mut header_map,
+                "editor-plugin-version",
+                copilot_auth::COPILOT_PLUGIN_VERSION,
+            );
+            Self::set_header(
+                &mut header_map,
+                "copilot-integration-id",
+                copilot_auth::COPILOT_INTEGRATION_ID,
+            );
+            Self::set_header(
+                &mut header_map,
+                "x-github-api-version",
+                copilot_auth::COPILOT_API_VERSION,
+            );
+            // 260401 新增copilot 的关键 headers
+            Self::set_header(&mut header_map, "openai-intent", "conversation-agent");
+            Self::set_header(&mut header_map, "x-initiator", "user");
+            Self::set_header(&mut header_map, "x-interaction-type", "conversation-agent");
+            Self::set_header(
+                &mut header_map,
+                "x-vscode-user-agent-library-version",
+                "electron-fetch",
+            );
+            Self::set_header(&mut header_map, "x-request-id", &request_id);
+            Self::set_header(&mut header_map, "x-agent-task-id", &request_id);
         } else if is_gemini_native {
-            request_builder = match auth.strategy {
+            match auth.strategy {
                 AuthStrategy::GoogleOAuth => {
                     let token = auth.access_token.as_ref().unwrap_or(&auth.api_key);
-                    request_builder
-                        .header("authorization", format!("Bearer {token}"))
-                        .header("x-goog-api-client", "GeminiCLI/1.0")
-                        .header("content-type", "application/json")
-                        .header("accept", "text/event-stream")
-                        .header("accept-encoding", "identity")
+                    Self::set_header(&mut header_map, "authorization", &format!("Bearer {token}"));
+                    Self::set_header(&mut header_map, "x-goog-api-client", "GeminiCLI/1.0");
                 }
-                _ => request_builder
-                    .header("x-goog-api-key", &auth.api_key)
-                    .header("content-type", "application/json")
-                    .header("accept", "text/event-stream")
-                    .header("accept-encoding", "identity"),
-            };
+                _ => Self::set_header(&mut header_map, "x-goog-api-key", &auth.api_key),
+            }
+            Self::set_header(&mut header_map, "content-type", "application/json");
+            Self::set_header(&mut header_map, "accept", "text/event-stream");
+            Self::set_header(&mut header_map, "accept-encoding", "identity");
         } else if is_openai_chat || is_openai_responses {
             // OpenAI-compatible targets: Bearer auth + SSE headers only
-            request_builder = request_builder
-                .header("authorization", format!("Bearer {}", auth.api_key))
-                .header("content-type", "application/json")
-                .header("accept", "text/event-stream")
-                .header("accept-encoding", "identity");
+            Self::set_header(
+                &mut header_map,
+                "authorization",
+                &format!("Bearer {}", auth.api_key),
+            );
+            Self::set_header(&mut header_map, "content-type", "application/json");
+            Self::set_header(&mut header_map, "accept", "text/event-stream");
+            Self::set_header(&mut header_map, "accept-encoding", "identity");
         } else {
             // Anthropic native: full Claude CLI headers
             let os_name = Self::get_os_name();
@@ -448,46 +473,57 @@ impl StreamCheckService {
                 .get_auth_headers(auth)
                 .map_err(|e| AppError::Message(format!("stream check 构造鉴权头失败: {e}")))?;
             for (name, value) in auth_headers {
-                request_builder = request_builder.header(name, value);
+                header_map.insert(name, value);
             }
 
-            request_builder = request_builder
-                // Anthropic required headers
-                .header("anthropic-version", "2023-06-01")
-                .header(
-                    "anthropic-beta",
-                    "claude-code-20250219,interleaved-thinking-2025-05-14",
-                )
-                .header("anthropic-dangerous-direct-browser-access", "true")
-                // Content type headers
-                .header("content-type", "application/json")
-                .header("accept", "application/json")
-                .header("accept-encoding", "identity")
-                .header("accept-language", "*")
-                // Client identification headers
-                .header("user-agent", "claude-cli/2.1.2 (external, cli)")
-                .header("x-app", "cli")
-                // x-stainless SDK headers (dynamic local system info)
-                .header("x-stainless-lang", "js")
-                .header("x-stainless-package-version", "0.70.0")
-                .header("x-stainless-os", os_name)
-                .header("x-stainless-arch", arch_name)
-                .header("x-stainless-runtime", "node")
-                .header("x-stainless-runtime-version", "v22.20.0")
-                .header("x-stainless-retry-count", "0")
-                .header("x-stainless-timeout", "600")
-                // Other headers
-                .header("sec-fetch-mode", "cors");
+            // Anthropic required headers
+            Self::set_header(&mut header_map, "anthropic-version", "2023-06-01");
+            Self::set_header(
+                &mut header_map,
+                "anthropic-beta",
+                "claude-code-20250219,interleaved-thinking-2025-05-14",
+            );
+            Self::set_header(
+                &mut header_map,
+                "anthropic-dangerous-direct-browser-access",
+                "true",
+            );
+            // Content type headers
+            Self::set_header(&mut header_map, "content-type", "application/json");
+            Self::set_header(&mut header_map, "accept", "application/json");
+            Self::set_header(&mut header_map, "accept-encoding", "identity");
+            Self::set_header(&mut header_map, "accept-language", "*");
+            // Client identification headers
+            Self::set_header(
+                &mut header_map,
+                "user-agent",
+                "claude-cli/2.1.2 (external, cli)",
+            );
+            Self::set_header(&mut header_map, "x-app", "cli");
+            // x-stainless SDK headers (dynamic local system info)
+            Self::set_header(&mut header_map, "x-stainless-lang", "js");
+            Self::set_header(&mut header_map, "x-stainless-package-version", "0.70.0");
+            Self::set_header(&mut header_map, "x-stainless-os", os_name);
+            Self::set_header(&mut header_map, "x-stainless-arch", arch_name);
+            Self::set_header(&mut header_map, "x-stainless-runtime", "node");
+            Self::set_header(&mut header_map, "x-stainless-runtime-version", "v22.20.0");
+            Self::set_header(&mut header_map, "x-stainless-retry-count", "0");
+            Self::set_header(&mut header_map, "x-stainless-timeout", "600");
+            // Other headers
+            Self::set_header(&mut header_map, "sec-fetch-mode", "cors");
         }
 
-        // 供应商自定义 headers 最后追加，允许覆盖内置默认值（例如 user-agent）
+        // 供应商自定义 headers 最后写入：同名（不区分大小写）替换内置默认值而不是再
+        // 追加一份，避免实际请求重复发送 User-Agent / Accept 等。
         if let Some(headers) = extra_headers {
             for (key, value) in headers {
                 if let Some(v) = value.as_str() {
-                    request_builder = request_builder.header(key.as_str(), v);
+                    Self::set_header(&mut header_map, key, v);
                 }
             }
         }
+
+        let request_builder = client.post(&url).headers(header_map);
 
         let response = request_builder
             .timeout(timeout)
@@ -951,6 +987,17 @@ impl StreamCheckService {
     }
 
     /// 提取 OpenClaw 供应商的自定义 headers（来自 `settings_config.headers`）
+    /// 读取供应商 `settings_config.headers`（pi 供应商母配置的自定义请求头）。
+    fn extract_settings_headers(
+        provider: &Provider,
+    ) -> Option<&serde_json::Map<String, serde_json::Value>> {
+        provider
+            .settings_config
+            .get("headers")
+            .and_then(|v| v.as_object())
+            .filter(|m| !m.is_empty())
+    }
+
     fn extract_openclaw_headers(
         provider: &Provider,
     ) -> Option<&serde_json::Map<String, serde_json::Value>> {
@@ -1367,16 +1414,21 @@ impl StreamCheckService {
         provider: &Provider,
         config: &StreamCheckConfig,
     ) -> String {
+        if let Some(model) = provider
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.test_config.as_ref())
+            .and_then(|test_config| test_config.test_model.as_deref())
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+        {
+            return model.to_string();
+        }
+
         match app_type {
-            AppType::Claude | AppType::ClaudeDesktop => {
-                Self::extract_env_model(provider, "ANTHROPIC_MODEL")
-                    .unwrap_or_else(|| config.claude_model.clone())
-            }
-            AppType::Codex => {
-                Self::extract_codex_model(provider).unwrap_or_else(|| config.codex_model.clone())
-            }
-            AppType::Gemini => Self::extract_env_model(provider, "GEMINI_MODEL")
-                .unwrap_or_else(|| config.gemini_model.clone()),
+            AppType::Claude | AppType::ClaudeDesktop => config.claude_model.clone(),
+            AppType::Codex => config.codex_model.clone(),
+            AppType::Gemini => config.gemini_model.clone(),
             AppType::OpenCode => {
                 // OpenCode uses models map in settings_config
                 // Try to extract first model from the models object
@@ -1413,33 +1465,6 @@ impl StreamCheckService {
             .and_then(|m| m.get("id"))
             .and_then(|id| id.as_str())
             .map(|s| s.to_string())
-    }
-
-    fn extract_env_model(provider: &Provider, key: &str) -> Option<String> {
-        provider
-            .settings_config
-            .get("env")
-            .and_then(|env| env.get(key))
-            .and_then(|value| value.as_str())
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-    }
-
-    fn extract_codex_model(provider: &Provider) -> Option<String> {
-        let config_text = provider
-            .settings_config
-            .get("config")
-            .and_then(|value| value.as_str())?;
-        if config_text.trim().is_empty() {
-            return None;
-        }
-
-        let table = toml::from_str::<toml::Table>(config_text).ok()?;
-        table
-            .get("model")
-            .and_then(|v| v.as_str())
-            .map(|s| s.trim().to_string())
-            .filter(|value| !value.is_empty())
     }
 
     /// 获取操作系统名称（映射为 Claude CLI 使用的格式）
@@ -1537,6 +1562,74 @@ impl StreamCheckService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider::{ProviderMeta, ProviderTestConfig};
+    use axum::{
+        body::Bytes,
+        extract::{OriginalUri, State},
+        http::{header::CONTENT_TYPE, StatusCode},
+        routing::any,
+        Router,
+    };
+    use tokio::sync::mpsc;
+
+    #[derive(Debug)]
+    struct CapturedRequest {
+        uri: String,
+        body: serde_json::Value,
+        /// 出站请求头的原始 (名称, 值) 列表；用于断言覆盖与去重
+        headers: Vec<(String, String)>,
+    }
+
+    async fn capture_request(
+        State(sender): State<mpsc::Sender<CapturedRequest>>,
+        OriginalUri(uri): OriginalUri,
+        headers: axum::http::HeaderMap,
+        body: Bytes,
+    ) -> (
+        StatusCode,
+        [(axum::http::HeaderName, &'static str); 1],
+        &'static str,
+    ) {
+        let body = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+        let header_list = headers
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_string(),
+                    value.to_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        let _ = sender
+            .send(CapturedRequest {
+                uri: uri.to_string(),
+                body,
+                headers: header_list,
+            })
+            .await;
+        (
+            StatusCode::OK,
+            [(CONTENT_TYPE, "text/event-stream")],
+            "data: ok\n\n",
+        )
+    }
+
+    async fn start_capture_server() -> (String, mpsc::Receiver<CapturedRequest>) {
+        let (sender, receiver) = mpsc::channel(8);
+        let app = Router::new()
+            .fallback(any(capture_request))
+            .with_state(sender);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind capture server");
+        let address = listener.local_addr().expect("capture server address");
+        tokio::spawn(async move {
+            axum::serve(listener, app)
+                .await
+                .expect("serve captured model requests");
+        });
+        (format!("http://{address}"), receiver)
+    }
 
     fn make_provider(settings_config: serde_json::Value) -> Provider {
         Provider::with_id(
@@ -1545,6 +1638,354 @@ mod tests {
             settings_config,
             None,
         )
+    }
+
+    fn model_resolution_config() -> StreamCheckConfig {
+        StreamCheckConfig {
+            claude_model: "global-claude".to_string(),
+            codex_model: "global-codex@low".to_string(),
+            gemini_model: "global-gemini".to_string(),
+            ..StreamCheckConfig::default()
+        }
+    }
+
+    fn provider_with_model_sources(test_config: ProviderTestConfig) -> Provider {
+        let mut provider = make_provider(serde_json::json!({
+            "env": {
+                "ANTHROPIC_MODEL": "runtime-claude",
+                "GEMINI_MODEL": "runtime-gemini"
+            },
+            "config": "model = \"runtime-codex\"\n",
+            "modelCatalog": {
+                "models": [
+                    {"displayName": "menu-codex", "model": "mapped-codex"}
+                ]
+            }
+        }));
+        provider.meta = Some(ProviderMeta {
+            common_config_profile_id: Some("profile-with-runtime-model".to_string()),
+            test_config: Some(test_config),
+            ..ProviderMeta::default()
+        });
+        provider
+    }
+
+    fn set_test_config(provider: &mut Provider, enabled: bool, test_model: Option<&str>) {
+        provider.meta = Some(ProviderMeta {
+            test_config: Some(ProviderTestConfig {
+                enabled,
+                test_model: test_model.map(str::to_string),
+                ..ProviderTestConfig::default()
+            }),
+            ..ProviderMeta::default()
+        });
+    }
+
+    fn claude_http_provider(base_url: &str) -> Provider {
+        make_provider(serde_json::json!({
+            "env": {
+                "ANTHROPIC_AUTH_TOKEN": "synthetic-claude-model-test-key",
+                "ANTHROPIC_BASE_URL": base_url,
+                "ANTHROPIC_MODEL": "runtime-claude"
+            }
+        }))
+    }
+
+    fn codex_http_provider(base_url: &str) -> Provider {
+        make_provider(serde_json::json!({
+            "auth": {"OPENAI_API_KEY": "synthetic-codex-model-test-key"},
+            "config": format!(
+                "model_provider = \"vendor\"\nmodel = \"runtime-codex\"\n\n[model_providers.vendor]\nbase_url = \"{base_url}/v1\"\nwire_api = \"responses\"\nrequires_openai_auth = true\n"
+            ),
+            "modelCatalog": {
+                "models": [
+                    {"displayName": "menu-codex", "model": "mapped-codex"}
+                ]
+            }
+        }))
+    }
+
+    fn gemini_http_provider(base_url: &str) -> Provider {
+        make_provider(serde_json::json!({
+            "env": {
+                "GEMINI_API_KEY": "synthetic-gemini-model-test-key",
+                "GOOGLE_GEMINI_BASE_URL": base_url,
+                "GEMINI_MODEL": "runtime-gemini"
+            },
+            "config": {}
+        }))
+    }
+
+    #[test]
+    fn explicit_provider_test_target_is_trimmed_and_independent_of_separate_config() {
+        let provider = provider_with_model_sources(ProviderTestConfig {
+            enabled: false,
+            test_model: Some("  glm-4.5-air  ".to_string()),
+            ..ProviderTestConfig::default()
+        });
+        let config = model_resolution_config();
+
+        for app_type in [AppType::Claude, AppType::Codex, AppType::Gemini] {
+            assert_eq!(
+                StreamCheckService::resolve_effective_test_model(&app_type, &provider, &config),
+                "glm-4.5-air"
+            );
+        }
+    }
+
+    #[test]
+    fn blank_provider_test_target_uses_only_the_app_global_model() {
+        let provider = provider_with_model_sources(ProviderTestConfig {
+            enabled: true,
+            test_model: Some("   ".to_string()),
+            ..ProviderTestConfig::default()
+        });
+        let config = model_resolution_config();
+
+        for (app_type, expected) in [
+            (AppType::Claude, "global-claude"),
+            (AppType::Codex, "global-codex@low"),
+            (AppType::Gemini, "global-gemini"),
+        ] {
+            assert_eq!(
+                StreamCheckService::resolve_effective_test_model(&app_type, &provider, &config),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn separate_test_config_overrides_parameters_but_not_global_model_fields() {
+        let provider = provider_with_model_sources(ProviderTestConfig {
+            enabled: true,
+            test_model: Some("provider-target".to_string()),
+            timeout_secs: Some(9),
+            test_prompt: Some("provider prompt".to_string()),
+            degraded_threshold_ms: Some(1234),
+            max_retries: Some(1),
+        });
+        let global = model_resolution_config();
+
+        let merged = StreamCheckService::merge_provider_config(&provider, &global);
+
+        assert_eq!(merged.timeout_secs, 9);
+        assert_eq!(merged.test_prompt, "provider prompt");
+        assert_eq!(merged.degraded_threshold_ms, 1234);
+        assert_eq!(merged.max_retries, 1);
+        assert_eq!(merged.claude_model, "global-claude");
+        assert_eq!(merged.codex_model, "global-codex@low");
+        assert_eq!(merged.gemini_model, "global-gemini");
+    }
+
+    #[tokio::test]
+    async fn supplier_headers_override_defaults_without_duplicates() {
+        let (base_url, mut requests) = start_capture_server().await;
+        let mut config = model_resolution_config();
+        config.max_retries = 0;
+        config.timeout_secs = 5;
+
+        // pi 供应商母配置形状：env + headers
+        let provider = make_provider(serde_json::json!({
+            "env": {
+                "ANTHROPIC_AUTH_TOKEN": "synthetic-pi-model-test-key",
+                "ANTHROPIC_BASE_URL": base_url,
+                "ANTHROPIC_MODEL": "runtime-claude"
+            },
+            "headers": {
+                "User-Agent": "claude-cli/2.1.319 (external, cli)",
+                "x-app": "cli",
+                "X-Custom-Relay": "on"
+            }
+        }));
+
+        let result = StreamCheckService::check_with_retry(
+            &AppType::Claude,
+            &provider,
+            &config,
+            None,
+            None,
+            Some("anthropic".to_string()),
+        )
+        .await
+        .expect("run local model test");
+        assert!(result.success);
+
+        let request = requests.recv().await.expect("Claude request");
+        let user_agent: Vec<&str> = request
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(
+            user_agent,
+            vec!["claude-cli/2.1.319 (external, cli)"],
+            "自定义 User-Agent 必须替换内置默认值且只出现一次"
+        );
+        let x_app: Vec<&str> = request
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("x-app"))
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(x_app, vec!["cli"]);
+        assert!(request
+            .headers
+            .iter()
+            .any(|(name, value)| name.eq_ignore_ascii_case("x-custom-relay") && value == "on"));
+        // 未自定义的默认头仍然存在，且认证沿用原链路
+        assert!(request
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("anthropic-version")));
+        assert!(request
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("authorization")));
+    }
+
+    #[tokio::test]
+    async fn no_supplier_headers_keeps_builtin_client_headers() {
+        let (base_url, mut requests) = start_capture_server().await;
+        let mut config = model_resolution_config();
+        config.max_retries = 0;
+        config.timeout_secs = 5;
+        let provider = claude_http_provider(&base_url);
+
+        StreamCheckService::check_with_retry(
+            &AppType::Claude,
+            &provider,
+            &config,
+            None,
+            None,
+            Some("anthropic".to_string()),
+        )
+        .await
+        .expect("run local model test")
+        .success
+        .then_some(())
+        .expect("check succeeds");
+
+        let request = requests.recv().await.expect("Claude request");
+        let values: Vec<&str> = request
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(values.len(), 1, "默认 User-Agent 不应重复");
+        assert_ne!(values[0], "claude-cli/2.1.319 (external, cli)");
+    }
+
+    #[tokio::test]
+    async fn explicit_glm_target_reaches_claude_codex_and_gemini_requests_when_disabled() {
+        let (base_url, mut requests) = start_capture_server().await;
+        let mut config = model_resolution_config();
+        config.max_retries = 0;
+        config.timeout_secs = 5;
+        let mut claude = claude_http_provider(&base_url);
+        let mut codex = codex_http_provider(&base_url);
+        let mut gemini = gemini_http_provider(&base_url);
+        for provider in [&mut claude, &mut codex, &mut gemini] {
+            set_test_config(provider, false, Some("  glm-4.5-air  "));
+        }
+
+        for (app_type, provider) in [
+            (AppType::Claude, &claude),
+            (AppType::Codex, &codex),
+            (AppType::Gemini, &gemini),
+        ] {
+            let result = StreamCheckService::check_with_retry(
+                &app_type, provider, &config, None, None, None,
+            )
+            .await
+            .expect("run local model test");
+            assert!(result.success);
+            assert_eq!(result.model_used, "glm-4.5-air");
+        }
+
+        let claude_request = requests.recv().await.expect("Claude request");
+        assert_eq!(claude_request.body["model"], "glm-4.5-air");
+        let codex_request = requests.recv().await.expect("Codex request");
+        assert_eq!(codex_request.body["model"], "glm-4.5-air");
+        let gemini_request = requests.recv().await.expect("Gemini request");
+        assert!(gemini_request
+            .uri
+            .contains("/models/glm-4.5-air:streamGenerateContent"));
+    }
+
+    #[tokio::test]
+    async fn blank_target_reaches_only_each_apps_global_model() {
+        let (base_url, mut requests) = start_capture_server().await;
+        let mut config = model_resolution_config();
+        config.max_retries = 0;
+        config.timeout_secs = 5;
+        let mut claude = claude_http_provider(&base_url);
+        let mut codex = codex_http_provider(&base_url);
+        let mut gemini = gemini_http_provider(&base_url);
+        for provider in [&mut claude, &mut codex, &mut gemini] {
+            set_test_config(provider, true, Some("   "));
+        }
+
+        for (app_type, provider) in [
+            (AppType::Claude, &claude),
+            (AppType::Codex, &codex),
+            (AppType::Gemini, &gemini),
+        ] {
+            let result = StreamCheckService::check_with_retry(
+                &app_type, provider, &config, None, None, None,
+            )
+            .await
+            .expect("run local model test");
+            assert!(result.success);
+        }
+
+        let claude_request = requests.recv().await.expect("Claude request");
+        assert_eq!(claude_request.body["model"], "global-claude");
+        let codex_request = requests.recv().await.expect("Codex request");
+        assert_eq!(codex_request.body["model"], "global-codex");
+        assert_eq!(codex_request.body["reasoning"]["effort"], "low");
+        let gemini_request = requests.recv().await.expect("Gemini request");
+        assert!(gemini_request
+            .uri
+            .contains("/models/global-gemini:streamGenerateContent"));
+    }
+
+    #[tokio::test]
+    async fn equivalent_single_and_batch_calls_send_the_same_model() {
+        let (base_url, mut requests) = start_capture_server().await;
+        let mut config = model_resolution_config();
+        config.max_retries = 0;
+        config.timeout_secs = 5;
+        let mut provider = codex_http_provider(&base_url);
+        set_test_config(&mut provider, false, Some("  glm-4.5-air  "));
+
+        let single = StreamCheckService::check_with_retry(
+            &AppType::Codex,
+            &provider,
+            &config,
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect("run single-provider service call");
+        let batch = StreamCheckService::check_with_retry(
+            &AppType::Codex,
+            &provider,
+            &config,
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect("run batch-provider service call");
+
+        let single_request = requests.recv().await.expect("single request");
+        let batch_request = requests.recv().await.expect("batch request");
+        assert_eq!(single.model_used, batch.model_used);
+        assert_eq!(single_request.body["model"], batch_request.body["model"]);
+        assert_eq!(single_request.body["model"], "glm-4.5-air");
     }
 
     #[test]
@@ -1689,6 +2130,7 @@ mod tests {
         assert_eq!(config.timeout_secs, 45);
         assert_eq!(config.max_retries, 2);
         assert_eq!(config.degraded_threshold_ms, 6000);
+        assert_eq!(config.codex_model, "gpt-6-astra@low");
     }
 
     #[test]

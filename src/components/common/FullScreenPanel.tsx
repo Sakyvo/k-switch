@@ -1,7 +1,8 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
   isWindows,
@@ -17,6 +18,25 @@ interface FullScreenPanelProps {
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** 右上角 X 关闭按钮（093）：与返回箭头共用 onClose，仅按需面板开启 */
+  showCloseButton?: boolean;
+}
+
+let openPanelCount = 0;
+let previousBodyOverflow = "";
+
+const PanelContext = React.createContext<{
+  depth: number;
+  header: HTMLDivElement | null;
+}>({ depth: 0, header: null });
+
+export function FullScreenPanelHeaderActions({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const { header } = React.useContext(PanelContext);
+  return header ? createPortal(children, header) : <>{children}</>;
 }
 
 const DRAG_BAR_HEIGHT = isWindows() || isLinux() ? 0 : 28; // px - match App.tsx
@@ -33,13 +53,20 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
   onClose,
   children,
   footer,
+  showCloseButton = false,
 }) => {
+  const { t } = useTranslation();
+  const depth = React.useContext(PanelContext).depth + 1;
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const [header, setHeader] = React.useState<HTMLDivElement | null>(null);
   React.useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    }
+    if (!isOpen) return;
+    if (openPanelCount++ === 0)
+      previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
+      if (--openPanelCount === 0)
+        document.body.style.overflow = previousBodyOverflow;
     };
   }, [isOpen]);
 
@@ -55,6 +82,18 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        const panels = Array.from(
+          document.querySelectorAll<HTMLElement>("[data-panel-depth]"),
+        );
+        const top = panels.reduce<HTMLElement | null>(
+          (last, panel) =>
+            !last ||
+            Number(panel.dataset.panelDepth) >= Number(last.dataset.panelDepth)
+              ? panel
+              : last,
+          null,
+        );
+        if (top !== panelRef.current) return;
         // 子组件（例如 Radix 的 Select/Dialog/Dropdown）如果已经消费了 ESC，就不要再关闭整个面板
         if (event.defaultPrevented) {
           return;
@@ -64,6 +103,7 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
           return; // 让输入框自己处理 ESC（比如清空、失焦等）
         }
 
+        event.preventDefault();
         event.stopPropagation(); // 阻止事件继续冒泡到 window，避免触发 App.tsx 的全局监听
         onCloseRef.current();
       }
@@ -80,6 +120,8 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          ref={panelRef}
+          data-panel-depth={depth}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -131,12 +173,34 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
               <h2 className="text-lg font-semibold text-foreground select-none">
                 {title}
               </h2>
+              <div
+                ref={setHeader}
+                className="ml-auto flex items-center gap-3"
+                style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
+              />
+              {showCloseButton && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={t("common.close")}
+                  onClick={onClose}
+                  className="rounded-lg select-none"
+                  style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
             </div>
           </div>
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto scroll-overlay">
-            <div className="px-6 py-6 space-y-6 w-full">{children}</div>
+            <div className="mx-auto w-full max-w-6xl px-6 py-6 space-y-6">
+              <PanelContext.Provider value={{ depth, header }}>
+                {children}
+              </PanelContext.Provider>
+            </div>
           </div>
 
           {/* Footer */}

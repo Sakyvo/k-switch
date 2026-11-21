@@ -52,13 +52,10 @@ impl Database {
         // 2. 迁移 MCP Servers
         Self::migrate_mcp_servers(tx, config)?;
 
-        // 3. 迁移 Prompts
-        Self::migrate_prompts(tx, config)?;
-
-        // 4. 迁移 Skills
+        // 3. 迁移 Skills。旧 Prompt 档案不导入，磁盘文件是唯一真相来源。
         Self::migrate_skills(tx, config)?;
 
-        // 5. 迁移 Common Config
+        // 4. 迁移 Common Config
         Self::migrate_common_config(tx, config)?;
 
         Ok(())
@@ -79,12 +76,14 @@ impl Database {
                 // 处理 meta 和 endpoints
                 let mut meta_clone = provider.meta.clone().unwrap_or_default();
                 let endpoints = std::mem::take(&mut meta_clone.custom_endpoints);
+                let common_config_profile_id = meta_clone.common_config_profile_id.take();
 
                 tx.execute(
                     "INSERT OR REPLACE INTO providers (
                         id, app_type, name, settings_config, website_url, category,
-                        created_at, sort_index, notes, icon, icon_color, meta, is_current
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                        created_at, sort_index, notes, meta,
+                        common_config_profile_id, is_current
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                     params![
                         id,
                         app_type,
@@ -95,9 +94,8 @@ impl Database {
                         provider.created_at,
                         provider.sort_index,
                         provider.notes,
-                        provider.icon,
-                        provider.icon_color,
                         to_json_string(&meta_clone)?,
+                        common_config_profile_id,
                         is_current,
                     ],
                 )
@@ -145,45 +143,6 @@ impl Database {
                 .map_err(|e| AppError::Database(format!("Migrate mcp server failed: {e}")))?;
             }
         }
-        Ok(())
-    }
-
-    /// 迁移提示词数据
-    fn migrate_prompts(
-        tx: &rusqlite::Transaction<'_>,
-        config: &MultiAppConfig,
-    ) -> Result<(), AppError> {
-        let migrate_app_prompts = |prompts_map: &std::collections::HashMap<
-            String,
-            crate::prompt::Prompt,
-        >,
-                                   app_type: &str|
-         -> Result<(), AppError> {
-            for (id, prompt) in prompts_map {
-                tx.execute(
-                        "INSERT OR REPLACE INTO prompts (
-                            id, app_type, name, content, description, enabled, created_at, updated_at
-                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                        params![
-                            id,
-                            app_type,
-                            prompt.name,
-                            prompt.content,
-                            prompt.description,
-                            prompt.enabled,
-                            prompt.created_at,
-                            prompt.updated_at,
-                        ],
-                    )
-                    .map_err(|e| AppError::Database(format!("Migrate prompt failed: {e}")))?;
-            }
-            Ok(())
-        };
-
-        migrate_app_prompts(&config.prompts.claude.prompts, "claude")?;
-        migrate_app_prompts(&config.prompts.codex.prompts, "codex")?;
-        migrate_app_prompts(&config.prompts.gemini.prompts, "gemini")?;
-
         Ok(())
     }
 

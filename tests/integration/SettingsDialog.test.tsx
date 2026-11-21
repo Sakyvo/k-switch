@@ -1,13 +1,23 @@
 import React, { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+  within,
+} from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act } from "react";
 import { http, HttpResponse } from "msw";
-import { SettingsPage } from "@/components/settings/SettingsPage";
+import {
+  SettingsPage,
+  type SettingsPageHandle,
+} from "@/components/settings/SettingsPage";
 import {
   resetProviderState,
   getSettings,
-  getAppConfigDirOverride,
+  getStreamCheckConfigState,
 } from "../msw/state";
 import { server } from "../msw/server";
 
@@ -117,7 +127,7 @@ vi.mock("@/components/settings/ImportExportSection", () => ({
 }));
 
 vi.mock("@/components/settings/AboutSection", () => ({
-  AboutSection: ({ isPortable }: any) => <div>about:{String(isPortable)}</div>,
+  AboutSection: ({ dataDir }: any) => <div>about:{String(dataDir)}</div>,
 }));
 
 const renderDialog = (
@@ -152,10 +162,8 @@ describe("SettingsPage integration", () => {
     );
     fireEvent.click(screen.getByText("settings.tabAdvanced"));
     fireEvent.click(screen.getByText("settings.advanced.configDir.title"));
-    const appInput = await screen.findByPlaceholderText(
-      "settings.browsePlaceholderApp",
-    );
-    expect((appInput as HTMLInputElement).value).toBe("/home/mock/.cc-switch");
+    const appInput = await screen.findByDisplayValue("/home/mock/.k-switch");
+    expect((appInput as HTMLInputElement).readOnly).toBe(true);
   });
 
   it("imports configuration and triggers success callback", async () => {
@@ -192,25 +200,18 @@ describe("SettingsPage integration", () => {
 
     fireEvent.click(screen.getByText("settings.tabAdvanced"));
     fireEvent.click(screen.getByText("settings.advanced.configDir.title"));
-    const appInput = await screen.findByPlaceholderText(
-      "settings.browsePlaceholderApp",
-    );
-    fireEvent.change(appInput, { target: { value: "/custom/app" } });
+    const appInput = await screen.findByDisplayValue("/home/mock/.k-switch");
+    expect((appInput as HTMLInputElement).readOnly).toBe(true);
     fireEvent.click(screen.getByText("common.save"));
 
     await waitFor(() => expect(toastSuccessMock).toHaveBeenCalled());
-    await screen.findByText("settings.restartRequired");
-    fireEvent.click(screen.getByText("settings.restartLater"));
-    await waitFor(() =>
-      expect(
-        screen.queryByText("settings.restartRequired"),
-      ).not.toBeInTheDocument(),
-    );
-
-    expect(getAppConfigDirOverride()).toBe("/custom/app");
+    // 数据目录跟随程序位置:不再有重启提示
+    expect(
+      screen.queryByText("settings.restartRequired"),
+    ).not.toBeInTheDocument();
   });
 
-  it("allows browsing and resetting directories", async () => {
+  it("advanced 目录页只读且行内仅 folder/copy（106）", async () => {
     renderDialog();
 
     await waitFor(() =>
@@ -220,35 +221,21 @@ describe("SettingsPage integration", () => {
     fireEvent.click(screen.getByText("settings.tabAdvanced"));
     fireEvent.click(screen.getByText("settings.advanced.configDir.title"));
 
-    const browseButtons = screen.getAllByTitle("settings.browseDirectory");
-    const resetButtons = screen.getAllByTitle("settings.resetDefault");
+    // 浏览/重置入口已拔除
+    expect(
+      screen.queryByTitle("settings.browseDirectory"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTitle("settings.resetDefault"),
+    ).not.toBeInTheDocument();
 
-    const appInput = (await screen.findByPlaceholderText(
-      "settings.browsePlaceholderApp",
-    )) as HTMLInputElement;
-    expect(appInput.value).toBe("/home/mock/.cc-switch");
+    const appInput = await screen.findByDisplayValue("/home/mock/.k-switch");
+    expect((appInput as HTMLInputElement).readOnly).toBe(true);
 
-    fireEvent.click(browseButtons[0]);
-    await waitFor(() =>
-      expect(appInput.value).toBe("/home/mock/.cc-switch/picked"),
-    );
-
-    fireEvent.click(resetButtons[0]);
-    await waitFor(() => expect(appInput.value).toBe("/home/mock/.cc-switch"));
-
-    const claudeInput = (await screen.findByPlaceholderText(
-      "settings.browsePlaceholderClaude",
-    )) as HTMLInputElement;
-    fireEvent.change(claudeInput, { target: { value: "/custom/claude" } });
-    await waitFor(() => expect(claudeInput.value).toBe("/custom/claude"));
-
-    fireEvent.click(browseButtons[1]);
-    await waitFor(() =>
-      expect(claudeInput.value).toBe("/custom/claude/picked"),
-    );
-
-    fireEvent.click(resetButtons[1]);
-    await waitFor(() => expect(claudeInput.value).toBe("/home/mock/.claude"));
+    // 每行恰好两个按钮：打开 + 复制
+    const row = appInput.parentElement!;
+    const buttons = within(row as HTMLElement).getAllByRole("button");
+    expect(buttons.length).toBe(2);
   });
 
   it("notifies when export fails", async () => {
@@ -290,5 +277,135 @@ describe("SettingsPage integration", () => {
     const exportMessage = toastErrorMock.mock.calls.at(-1)?.[0] as string;
     expect(exportMessage).toContain("disk-full");
     expect(toastSuccessMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsPage model test configuration draft", () => {
+  const openModelTest = async () => {
+    renderDialog();
+    await waitFor(() =>
+      expect(screen.getByText("language:zh")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByText("settings.tabAdvanced"));
+    fireEvent.click(screen.getByText("settings.advanced.modelTest.title"));
+    return await screen.findByLabelText("streamCheck.codexModel");
+  };
+
+  it("keeps edits in the page draft and exposes no inline save button", async () => {
+    const input = await openModelTest();
+
+    fireEvent.change(input, { target: { value: "draft-model" } });
+
+    expect(screen.getAllByText("common.save")).toHaveLength(1);
+
+    fireEvent.click(screen.getByText("settings.tabGeneral"));
+    fireEvent.click(screen.getByText("settings.tabAdvanced"));
+    fireEvent.click(screen.getByText("settings.advanced.modelTest.title"));
+
+    expect(await screen.findByLabelText("streamCheck.codexModel")).toHaveValue(
+      "draft-model",
+    );
+  });
+});
+
+describe("SettingsPage model test configuration save and exit", () => {
+  const openAdvanced = async (
+    props?: Partial<React.ComponentProps<typeof SettingsPage>>,
+  ) => {
+    renderDialog(props);
+    await waitFor(() =>
+      expect(screen.getByText("language:zh")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByText("settings.tabAdvanced"));
+    fireEvent.click(screen.getByText("settings.advanced.modelTest.title"));
+    return await screen.findByLabelText("streamCheck.codexModel");
+  };
+
+  it("submits the model test draft with the page-level save", async () => {
+    const input = await openAdvanced();
+
+    fireEvent.change(input, { target: { value: "saved-model" } });
+    fireEvent.click(screen.getByText("common.save"));
+
+    await waitFor(() =>
+      expect(getStreamCheckConfigState().codexModel).toBe("saved-model"),
+    );
+  });
+
+  it("prompts before leaving with an unsaved model test draft", async () => {
+    const ref = React.createRef<SettingsPageHandle>();
+    const input = await openAdvanced({ ref } as never);
+
+    fireEvent.change(input, { target: { value: "abandoned-model" } });
+
+    const proceed = vi.fn();
+    act(() => ref.current?.requestClose(proceed));
+
+    expect(proceed).not.toHaveBeenCalled();
+    expect(screen.getByText("放弃未保存的模型测试配置？")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("放弃修改"));
+
+    expect(proceed).toHaveBeenCalledTimes(1);
+    expect(getStreamCheckConfigState().codexModel).toBe("gpt-6-astra@low");
+  });
+
+  it("leaves immediately when the model test draft is clean", async () => {
+    const ref = React.createRef<SettingsPageHandle>();
+    await openAdvanced({ ref } as never);
+
+    const proceed = vi.fn();
+    act(() => ref.current?.requestClose(proceed));
+
+    expect(proceed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SettingsPage model test configuration failure paths", () => {
+  const openAdvanced = async (
+    props?: Partial<React.ComponentProps<typeof SettingsPage>>,
+  ) => {
+    renderDialog(props);
+    await waitFor(() =>
+      expect(screen.getByText("language:zh")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByText("settings.tabAdvanced"));
+    fireEvent.click(screen.getByText("settings.advanced.modelTest.title"));
+    return await screen.findByLabelText("streamCheck.codexModel");
+  };
+
+  it("keeps the page and the draft when the model test save fails", async () => {
+    server.use(
+      http.post("http://tauri.local/save_stream_check_config", () =>
+        HttpResponse.text("disk-full", { status: 500 }),
+      ),
+    );
+    const onOpenChange = vi.fn();
+    const input = await openAdvanced({ onOpenChange });
+
+    fireEvent.change(input, { target: { value: "unsaved-model" } });
+    fireEvent.click(screen.getByText("common.save"));
+
+    await waitFor(() => expect(toastErrorMock).toHaveBeenCalled());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("streamCheck.codexModel")).toHaveValue(
+      "unsaved-model",
+    );
+  });
+
+  it("stays on the page when the discard prompt is cancelled", async () => {
+    const ref = React.createRef<SettingsPageHandle>();
+    const input = await openAdvanced({ ref } as never);
+
+    fireEvent.change(input, { target: { value: "kept-model" } });
+
+    const proceed = vi.fn();
+    act(() => ref.current?.requestClose(proceed));
+    fireEvent.click(screen.getByText("common.cancel"));
+
+    expect(proceed).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("streamCheck.codexModel")).toHaveValue(
+      "kept-model",
+    );
   });
 });

@@ -1,51 +1,79 @@
-import { useMemo } from "react";
-import { FolderSearch, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Copy, FolderOpen } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
-import type { AppId } from "@/lib/api";
+import { toast } from "sonner";
+import { copyText } from "@/lib/clipboard";
 import type { ResolvedDirectories } from "@/hooks/useSettings";
 
-type DirectoryAppId = Exclude<AppId, "claude-desktop">;
+/** 106：目录行显示顺序（pi 位于 gemini 与 opencode 之间） */
+const DIRECTORY_ROWS: Array<{
+  key: keyof ResolvedDirectories;
+  labelKey: string;
+}> = [
+  { key: "claude", labelKey: "settings.claudeConfigDir" },
+  { key: "codex", labelKey: "settings.codexConfigDir" },
+  { key: "gemini", labelKey: "settings.geminiConfigDir" },
+  { key: "pi", labelKey: "settings.piConfigDir" },
+  { key: "opencode", labelKey: "settings.opencodeConfigDir" },
+  { key: "openclaw", labelKey: "settings.openclawConfigDir" },
+  { key: "hermes", labelKey: "settings.hermesConfigDir" },
+];
 
 interface DirectorySettingsProps {
-  appConfigDir?: string;
   resolvedDirs: ResolvedDirectories;
-  onAppConfigChange: (value?: string) => void;
-  onBrowseAppConfig: () => Promise<void>;
-  onResetAppConfig: () => Promise<void>;
-  claudeDir?: string;
-  codexDir?: string;
-  geminiDir?: string;
-  opencodeDir?: string;
-  openclawDir?: string;
-  hermesDir?: string;
-  onDirectoryChange: (app: DirectoryAppId, value?: string) => void;
-  onBrowseDirectory: (app: DirectoryAppId) => Promise<void>;
-  onResetDirectory: (app: DirectoryAppId) => Promise<void>;
+  onOpenAppConfig: () => Promise<void>;
 }
 
 export function DirectorySettings({
-  appConfigDir,
   resolvedDirs,
-  onAppConfigChange,
-  onBrowseAppConfig,
-  onResetAppConfig,
-  claudeDir,
-  codexDir,
-  geminiDir,
-  opencodeDir,
-  openclawDir,
-  hermesDir,
-  onDirectoryChange,
-  onBrowseDirectory,
-  onResetDirectory,
+  onOpenAppConfig,
 }: DirectorySettingsProps) {
   const { t } = useTranslation();
+  const [existingMap, setExistingMap] = useState<
+    Partial<Record<keyof ResolvedDirectories, boolean>>
+  >({});
+
+  // 106：仅显示本地目录实际存在的 harness
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const { settingsApi } = await import("@/lib/api");
+      const entries = await Promise.all(
+        DIRECTORY_ROWS.map(async ({ key }) => {
+          const path = resolvedDirs[key];
+          if (!path || path.trim() === "") return [key, false] as const;
+          try {
+            return [key, await settingsApi.directoryExists(path)] as const;
+          } catch {
+            return [key, false] as const;
+          }
+        }),
+      );
+      if (active) {
+        setExistingMap(Object.fromEntries(entries));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [resolvedDirs]);
+
+  const copyPath = async (path: string) => {
+    try {
+      await copyText(path);
+      toast.success(t("settings.pathCopied", { defaultValue: "已复制路径" }));
+    } catch (error) {
+      toast.error(t("settings.pathCopyFailed", { defaultValue: "复制失败" }), {
+        description: String(error),
+      });
+    }
+  };
 
   return (
     <div className="space-y-6">
-      {/* CC Switch 配置目录 - 独立区块 */}
+      {/* 数据目录(ADR 0011:跟随程序位置,只读) */}
       <section className="space-y-4">
         <header className="space-y-1">
           <h3 className="text-sm font-medium">{t("settings.appConfigDir")}</h3>
@@ -54,35 +82,14 @@ export function DirectorySettings({
           </p>
         </header>
 
-        <div className="flex items-center gap-2">
-          <Input
-            value={appConfigDir ?? resolvedDirs.appConfig ?? ""}
-            placeholder={t("settings.browsePlaceholderApp")}
-            className="text-xs"
-            onChange={(event) => onAppConfigChange(event.target.value)}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={onBrowseAppConfig}
-            title={t("settings.browseDirectory")}
-          >
-            <FolderSearch className="h-4 w-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={onResetAppConfig}
-            title={t("settings.resetDefault")}
-          >
-            <Undo2 className="h-4 w-4" />
-          </Button>
-        </div>
+        <DirectoryRow
+          label={t("settings.appConfigDir")}
+          value={resolvedDirs.appConfig}
+          onOpen={onOpenAppConfig}
+          onCopy={() => void copyPath(resolvedDirs.appConfig)}
+        />
       </section>
 
-      {/* Claude/Codex 配置目录 - 独立区块 */}
       <section className="space-y-4">
         <header className="space-y-1">
           <h3 className="text-sm font-medium">
@@ -93,135 +100,64 @@ export function DirectorySettings({
           </p>
         </header>
 
-        <DirectoryInput
-          label={t("settings.claudeConfigDir")}
-          description={undefined}
-          value={claudeDir}
-          resolvedValue={resolvedDirs.claude}
-          placeholder={t("settings.browsePlaceholderClaude")}
-          onChange={(val) => onDirectoryChange("claude", val)}
-          onBrowse={() => onBrowseDirectory("claude")}
-          onReset={() => onResetDirectory("claude")}
-        />
-
-        <DirectoryInput
-          label={t("settings.codexConfigDir")}
-          description={undefined}
-          value={codexDir}
-          resolvedValue={resolvedDirs.codex}
-          placeholder={t("settings.browsePlaceholderCodex")}
-          onChange={(val) => onDirectoryChange("codex", val)}
-          onBrowse={() => onBrowseDirectory("codex")}
-          onReset={() => onResetDirectory("codex")}
-        />
-
-        <DirectoryInput
-          label={t("settings.geminiConfigDir")}
-          description={undefined}
-          value={geminiDir}
-          resolvedValue={resolvedDirs.gemini}
-          placeholder={t("settings.browsePlaceholderGemini")}
-          onChange={(val) => onDirectoryChange("gemini", val)}
-          onBrowse={() => onBrowseDirectory("gemini")}
-          onReset={() => onResetDirectory("gemini")}
-        />
-
-        <DirectoryInput
-          label={t("settings.opencodeConfigDir")}
-          description={undefined}
-          value={opencodeDir}
-          resolvedValue={resolvedDirs.opencode}
-          placeholder={t("settings.browsePlaceholderOpencode")}
-          onChange={(val) => onDirectoryChange("opencode", val)}
-          onBrowse={() => onBrowseDirectory("opencode")}
-          onReset={() => onResetDirectory("opencode")}
-        />
-
-        <DirectoryInput
-          label={t("settings.openclawConfigDir")}
-          description={undefined}
-          value={openclawDir}
-          resolvedValue={resolvedDirs.openclaw}
-          placeholder={t("settings.browsePlaceholderOpenclaw")}
-          onChange={(val) => onDirectoryChange("openclaw", val)}
-          onBrowse={() => onBrowseDirectory("openclaw")}
-          onReset={() => onResetDirectory("openclaw")}
-        />
-
-        <DirectoryInput
-          label={t("settings.hermesConfigDir")}
-          description={undefined}
-          value={hermesDir}
-          resolvedValue={resolvedDirs.hermes}
-          placeholder={t("settings.browsePlaceholderHermes")}
-          onChange={(val) => onDirectoryChange("hermes", val)}
-          onBrowse={() => onBrowseDirectory("hermes")}
-          onReset={() => onResetDirectory("hermes")}
-        />
+        {DIRECTORY_ROWS.map(({ key, labelKey }) => {
+          const path = resolvedDirs[key];
+          if (!path || path.trim() === "" || existingMap[key] === false) {
+            return null;
+          }
+          return (
+            <DirectoryRow
+              key={key}
+              label={t(labelKey)}
+              value={path}
+              onOpen={async () => {
+                const { settingsApi } = await import("@/lib/api");
+                await settingsApi.openDirectoryPath(path);
+              }}
+              onCopy={() => void copyPath(path)}
+            />
+          );
+        })}
       </section>
     </div>
   );
 }
 
-interface DirectoryInputProps {
-  label: string;
-  description?: string;
-  value?: string;
-  resolvedValue: string;
-  placeholder?: string;
-  onChange: (value?: string) => void;
-  onBrowse: () => Promise<void>;
-  onReset: () => Promise<void>;
-}
-
-function DirectoryInput({
+function DirectoryRow({
   label,
-  description,
   value,
-  resolvedValue,
-  placeholder,
-  onChange,
-  onBrowse,
-  onReset,
-}: DirectoryInputProps) {
+  onOpen,
+  onCopy,
+}: {
+  label: string;
+  value: string;
+  onOpen: () => Promise<void>;
+  onCopy: () => void;
+}) {
   const { t } = useTranslation();
-  const displayValue = useMemo(
-    () => value ?? resolvedValue ?? "",
-    [value, resolvedValue],
-  );
 
   return (
     <div className="space-y-1.5">
-      <div className="space-y-1">
-        <p className="text-xs font-medium text-foreground">{label}</p>
-        {description ? (
-          <p className="text-xs text-muted-foreground">{description}</p>
-        ) : null}
-      </div>
+      <p className="text-xs font-medium text-foreground">{label}</p>
       <div className="flex items-center gap-2">
-        <Input
-          value={displayValue}
-          placeholder={placeholder}
-          className="text-xs"
-          onChange={(event) => onChange(event.target.value)}
-        />
+        <Input readOnly value={value} className="text-xs" />
         <Button
           type="button"
           variant="outline"
           size="icon"
-          onClick={onBrowse}
-          title={t("settings.browseDirectory")}
+          onClick={() => void onOpen()}
+          title={t("settings.openFolder", { defaultValue: "打开文件夹" })}
         >
-          <FolderSearch className="h-4 w-4" />
+          <FolderOpen className="h-4 w-4" />
         </Button>
         <Button
           type="button"
           variant="outline"
           size="icon"
-          onClick={onReset}
-          title={t("settings.resetDefault")}
+          onClick={onCopy}
+          title={t("settings.copyPath", { defaultValue: "复制路径" })}
         >
-          <Undo2 className="h-4 w-4" />
+          <Copy className="h-4 w-4" />
         </Button>
       </div>
     </div>

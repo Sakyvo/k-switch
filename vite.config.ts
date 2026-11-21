@@ -14,7 +14,7 @@ export default defineConfig(({ command }) => ({
   ].filter(Boolean),
   base: "./",
   build: {
-    outDir: "../dist",
+    outDir: "../.target/web",
     emptyOutDir: true,
   },
   server: {
@@ -29,4 +29,3 @@ export default defineConfig(({ command }) => ({
   clearScreen: false,
   envPrefix: ["VITE_", "TAURI_"],
 }));
-

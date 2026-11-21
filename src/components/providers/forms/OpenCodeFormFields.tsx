@@ -444,235 +444,122 @@ export function OpenCodeFormFields({
   };
 
   return (
-    <>
-      {/* NPM Package Selector */}
-      <div className="space-y-2">
-        <FormLabel htmlFor="opencode-npm">
-          {t("opencode.npmPackage", {
-            defaultValue: "接口格式",
-          })}
-        </FormLabel>
-        <Select value={npm} onValueChange={onNpmChange}>
-          <SelectTrigger id="opencode-npm">
-            <SelectValue
-              placeholder={t("opencode.selectPackage", {
-                defaultValue: "Select a package",
-              })}
-            />
-          </SelectTrigger>
-          <SelectContent>
-            {opencodeNpmPackages.map((pkg) => (
-              <SelectItem key={pkg.value} value={pkg.value}>
-                {pkg.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-xs text-muted-foreground">
-          {t("opencode.npmPackageHint", {
-            defaultValue:
-              "Select the AI SDK package that matches your provider.",
-          })}
-        </p>
-      </div>
-
-      {/* API Key */}
-      <ApiKeySection
-        value={apiKey}
-        onChange={onApiKeyChange}
-        category={category}
-        shouldShowLink={shouldShowApiKeyLink}
-        websiteUrl={websiteUrl}
-        isPartner={isPartner}
-        partnerPromotionKey={partnerPromotionKey}
-      />
-
-      {/* Base URL */}
-      <div className="space-y-2">
-        <FormLabel htmlFor="opencode-baseurl">
-          {t("opencode.baseUrl", { defaultValue: "Base URL" })}
-        </FormLabel>
-        <Input
-          id="opencode-baseurl"
-          value={baseUrl}
-          onChange={(e) => onBaseUrlChange(e.target.value)}
-          placeholder="https://api.example.com/v1"
-        />
-        <p className="text-xs text-muted-foreground">
-          {t("opencode.baseUrlHint", {
-            defaultValue:
-              "The base URL for the API endpoint. Leave empty to use the default endpoint for official SDKs.",
-          })}
-        </p>
-      </div>
-
-      {/* Extra Options Editor */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <FormLabel>
-            {t("opencode.extraOptions", { defaultValue: "额外选项" })}
+    <div className="grid grid-cols-1 gap-6 min-[1000px]:grid-cols-2 min-[1000px]:items-start">
+      <div className="min-w-0 space-y-4">
+        {/* NPM Package Selector */}
+        <div className="space-y-2">
+          <FormLabel htmlFor="opencode-npm">
+            {t("opencode.npmPackage", {
+              defaultValue: "接口格式",
+            })}
           </FormLabel>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleAddExtraOption}
-            className="h-7 gap-1"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {t("opencode.addExtraOption", { defaultValue: "添加" })}
-          </Button>
-        </div>
-
-        {Object.keys(extraOptions).length === 0 ? (
-          <p className="text-sm text-muted-foreground py-2">
-            {t("opencode.noExtraOptions", {
-              defaultValue: "暂无额外选项",
+          <Select value={npm} onValueChange={onNpmChange}>
+            <SelectTrigger id="opencode-npm">
+              <SelectValue
+                placeholder={t("opencode.selectPackage", {
+                  defaultValue: "Select a package",
+                })}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {opencodeNpmPackages.map((pkg) => (
+                <SelectItem key={pkg.value} value={pkg.value}>
+                  {pkg.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {t("opencode.npmPackageHint", {
+              defaultValue:
+                "Select the AI SDK package that matches your provider.",
             })}
           </p>
-        ) : (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground px-1 mb-1">
-              <span className="flex-1">
-                {t("opencode.extraOptionKey", { defaultValue: "键名" })}
-              </span>
-              <span className="flex-1">
-                {t("opencode.extraOptionValue", { defaultValue: "值" })}
-              </span>
-              <span className="w-9" />
-            </div>
-            {Object.entries(extraOptions).map(([key, value]) => (
-              <div key={key} className="flex items-center gap-2">
-                <ExtraOptionKeyInput
-                  optionKey={key}
-                  onChange={(newKey) => handleExtraOptionKeyChange(key, newKey)}
-                  placeholder={t("opencode.extraOptionKeyPlaceholder", {
-                    defaultValue: "timeout",
-                  })}
-                />
-                <Input
-                  value={value}
-                  onChange={(e) =>
-                    handleExtraOptionValueChange(key, e.target.value)
-                  }
-                  placeholder={t("opencode.extraOptionValuePlaceholder", {
-                    defaultValue: "600000",
-                  })}
-                  className="flex-1"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => handleRemoveExtraOption(key)}
-                  className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
+        </div>
 
-        <p className="text-xs text-muted-foreground">
-          {t("opencode.extraOptionsHint", {
-            defaultValue:
-              "配置额外的 SDK 选项，如 timeout、setCacheKey 等。值会自动解析类型（数字、布尔值等）。",
-          })}
-        </p>
-      </div>
-
-      {/* Models Editor */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <FormLabel>
-            {t("opencode.models", { defaultValue: "Models" })}
+        {/* Base URL(076:排在 API Key 之前) */}
+        <div className="space-y-2">
+          <FormLabel htmlFor="opencode-baseurl">
+            {t("opencode.baseUrl", { defaultValue: "Base URL" })}
           </FormLabel>
-          <div className="flex gap-1">
+          <Input
+            id="opencode-baseurl"
+            value={baseUrl}
+            onChange={(e) => onBaseUrlChange(e.target.value)}
+            placeholder="https://api.example.com/v1"
+          />
+          <p className="text-xs text-muted-foreground">
+            {t("opencode.baseUrlHint", {
+              defaultValue: "供应商的 API 端点地址。",
+            })}
+          </p>
+        </div>
+
+        {/* API Key */}
+        <ApiKeySection
+          value={apiKey}
+          onChange={onApiKeyChange}
+          category={category}
+          shouldShowLink={shouldShowApiKeyLink}
+          websiteUrl={websiteUrl}
+          isPartner={isPartner}
+          partnerPromotionKey={partnerPromotionKey}
+        />
+      </div>
+      <div className="min-w-0 space-y-4">
+        {/* Extra Options Editor */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <FormLabel>
+              {t("opencode.extraOptions", { defaultValue: "额外选项" })}
+            </FormLabel>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleFetchModels}
-              disabled={isFetchingModels}
-              className="h-7 gap-1"
-            >
-              {isFetchingModels ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              {t("providerForm.fetchModels")}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleAddModel}
+              onClick={handleAddExtraOption}
               className="h-7 gap-1"
             >
               <Plus className="h-3.5 w-3.5" />
-              {t("opencode.addModel", { defaultValue: "Add" })}
+              {t("opencode.addExtraOption", { defaultValue: "添加" })}
             </Button>
           </div>
-        </div>
 
-        {Object.keys(models).length === 0 ? (
-          <p className="text-sm text-muted-foreground py-2">
-            {t("opencode.noModels", {
-              defaultValue: "No models configured. Click Add to add a model.",
-            })}
-          </p>
-        ) : (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground px-1 mb-1">
-              <span className="w-9" />
-              <span className="flex-1">
-                {t("opencode.modelId", { defaultValue: "模型 ID" })}
-              </span>
-              <span className="flex-1">
-                {t("opencode.modelName", { defaultValue: "显示名称" })}
-              </span>
-              <span className="w-9" />
-            </div>
-            {Object.entries(models).map(([key, model]) => (
-              <div key={key} className="space-y-2">
-                {/* Model row */}
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => toggleModelExpand(key)}
-                    className="h-9 w-9 shrink-0"
-                  >
-                    <ChevronRight
-                      className={cn(
-                        "h-4 w-4 transition-transform",
-                        expandedModels.has(key) && "rotate-90",
-                      )}
-                    />
-                  </Button>
-                  <div className="flex gap-1 flex-1">
-                    <ModelIdInput
-                      modelId={key}
-                      onChange={(newId) => handleModelIdChange(key, newId)}
-                      placeholder={t("opencode.modelId", {
-                        defaultValue: "Model ID",
-                      })}
-                    />
-                    {fetchedModels.length > 0 && (
-                      <ModelDropdown
-                        models={fetchedModels}
-                        onSelect={(id) => handleModelIdChange(key, id)}
-                      />
-                    )}
-                  </div>
+          {Object.keys(extraOptions).length === 0 ? (
+            <p className="text-sm text-muted-foreground py-2">
+              {t("opencode.noExtraOptions", {
+                defaultValue: "暂无额外选项",
+              })}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground px-1 mb-1">
+                <span className="flex-1">
+                  {t("opencode.extraOptionKey", { defaultValue: "键名" })}
+                </span>
+                <span className="flex-1">
+                  {t("opencode.extraOptionValue", { defaultValue: "值" })}
+                </span>
+                <span className="w-9" />
+              </div>
+              {Object.entries(extraOptions).map(([key, value]) => (
+                <div key={key} className="flex items-center gap-2">
+                  <ExtraOptionKeyInput
+                    optionKey={key}
+                    onChange={(newKey) =>
+                      handleExtraOptionKeyChange(key, newKey)
+                    }
+                    placeholder={t("opencode.extraOptionKeyPlaceholder", {
+                      defaultValue: "timeout",
+                    })}
+                  />
                   <Input
-                    value={model.name}
-                    onChange={(e) => handleModelNameChange(key, e.target.value)}
-                    placeholder={t("opencode.modelName", {
-                      defaultValue: "Display Name",
+                    value={value}
+                    onChange={(e) =>
+                      handleExtraOptionValueChange(key, e.target.value)
+                    }
+                    placeholder={t("opencode.extraOptionValuePlaceholder", {
+                      defaultValue: "600000",
                     })}
                     className="flex-1"
                   />
@@ -680,193 +567,316 @@ export function OpenCodeFormFields({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    onClick={() => handleRemoveModel(key)}
+                    onClick={() => handleRemoveExtraOption(key)}
                     className="h-9 w-9 text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
+              ))}
+            </div>
+          )}
 
-                {/* Expanded model details */}
-                {expandedModels.has(key) && (
-                  <div className="ml-9 pl-4 border-l-2 border-muted space-y-3">
-                    {/* Model Properties (extra fields like variants, cost) */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">
-                          {t("opencode.modelExtraFields", {
-                            defaultValue: "模型属性",
-                          })}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleAddModelExtraField(key)}
-                          className="h-6 px-2 gap-1"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </Button>
-                      </div>
-                      {Object.keys(getModelExtraFields(model)).length === 0 ? (
-                        <p className="text-xs text-muted-foreground py-1">
-                          {t("opencode.noModelExtraFields", {
-                            defaultValue:
-                              "模型属性 (variants, cost 等)，点击 + 添加",
-                          })}
-                        </p>
-                      ) : (
-                        Object.entries(getModelExtraFields(model)).map(
-                          ([fKey, fValue]) => (
-                            <div key={fKey} className="flex items-center gap-2">
-                              <ModelOptionKeyInput
-                                optionKey={fKey}
-                                onChange={(newKey) =>
-                                  handleModelExtraFieldKeyChange(
-                                    key,
-                                    fKey,
-                                    newKey,
-                                  )
-                                }
-                                placeholder={t(
-                                  "opencode.modelExtraFieldKeyPlaceholder",
-                                  {
-                                    defaultValue: "variants",
-                                  },
-                                )}
-                              />
-                              <Input
-                                value={fValue}
-                                onChange={(e) =>
-                                  handleModelExtraFieldValueChange(
-                                    key,
-                                    fKey,
-                                    e.target.value,
-                                  )
-                                }
-                                placeholder={t(
-                                  "opencode.modelOptionValuePlaceholder",
-                                  {
-                                    defaultValue: '{"order": ["baseten"]}',
-                                  },
-                                )}
-                                className="flex-1"
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={() =>
-                                  handleRemoveModelExtraField(key, fKey)
-                                }
-                                className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          ),
-                        )
-                      )}
-                    </div>
+          <p className="text-xs text-muted-foreground">
+            {t("opencode.extraOptionsHint", {
+              defaultValue:
+                "配置额外的 SDK 选项，如 timeout、setCacheKey 等。值会自动解析类型（数字、布尔值等）。",
+            })}
+          </p>
+        </div>
 
-                    {/* SDK Options (model.options) */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">
-                          {t("opencode.sdkOptions", {
-                            defaultValue: "SDK 选项",
-                          })}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleAddModelOption(key)}
-                          className="h-6 px-2 gap-1"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </Button>
-                      </div>
-                      {Object.keys(model.options || {}).length === 0 ? (
-                        <p className="text-xs text-muted-foreground py-1">
-                          {t("opencode.noModelOptions", {
-                            defaultValue: "模型选项，点击 + 添加",
-                          })}
-                        </p>
-                      ) : (
-                        Object.entries(model.options || {}).map(
-                          ([optKey, optValue]) => (
-                            <div
-                              key={optKey}
-                              className="flex items-center gap-2"
-                            >
-                              <ModelOptionKeyInput
-                                optionKey={optKey}
-                                onChange={(newKey) =>
-                                  handleModelOptionKeyChange(
-                                    key,
-                                    optKey,
-                                    newKey,
-                                  )
-                                }
-                                placeholder={t(
-                                  "opencode.modelOptionKeyPlaceholder",
-                                  {
-                                    defaultValue: "provider",
-                                  },
-                                )}
-                              />
-                              <Input
-                                value={
-                                  typeof optValue === "string"
-                                    ? optValue
-                                    : JSON.stringify(optValue)
-                                }
-                                onChange={(e) =>
-                                  handleModelOptionValueChange(
-                                    key,
-                                    optKey,
-                                    e.target.value,
-                                  )
-                                }
-                                placeholder={t(
-                                  "opencode.modelOptionValuePlaceholder",
-                                  {
-                                    defaultValue: '{"order": ["baseten"]}',
-                                  },
-                                )}
-                                className="flex-1"
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={() =>
-                                  handleRemoveModelOption(key, optKey)
-                                }
-                                className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          ),
-                        )
-                      )}
-                    </div>
-                  </div>
+        {/* Models Editor */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <FormLabel>
+              {t("opencode.models", { defaultValue: "Models" })}
+            </FormLabel>
+            <div className="flex gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleFetchModels}
+                disabled={isFetchingModels}
+                className="h-7 gap-1"
+              >
+                {isFetchingModels ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
                 )}
-              </div>
-            ))}
+                {t("providerForm.fetchModels")}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleAddModel}
+                className="h-7 gap-1"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t("opencode.addModel", { defaultValue: "Add" })}
+              </Button>
+            </div>
           </div>
-        )}
 
-        <p className="text-xs text-muted-foreground">
-          {t("opencode.modelsHint", {
-            defaultValue:
-              "Configure available models. Model ID is the API identifier, Display Name is shown in the UI.",
-          })}
-        </p>
+          {Object.keys(models).length === 0 ? (
+            <p className="text-sm text-muted-foreground py-2">
+              {t("opencode.noModels", {
+                defaultValue: "No models configured. Click Add to add a model.",
+              })}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground px-1 mb-1">
+                <span className="w-9" />
+                <span className="flex-1">
+                  {t("opencode.modelId", { defaultValue: "模型 ID" })}
+                </span>
+                <span className="flex-1">
+                  {t("opencode.modelName", { defaultValue: "显示名称" })}
+                </span>
+                <span className="w-9" />
+              </div>
+              {Object.entries(models).map(([key, model]) => (
+                <div key={key} className="space-y-2">
+                  {/* Model row */}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => toggleModelExpand(key)}
+                      className="h-9 w-9 shrink-0"
+                    >
+                      <ChevronRight
+                        className={cn(
+                          "h-4 w-4 transition-transform",
+                          expandedModels.has(key) && "rotate-90",
+                        )}
+                      />
+                    </Button>
+                    <div className="flex gap-1 flex-1">
+                      <ModelIdInput
+                        modelId={key}
+                        onChange={(newId) => handleModelIdChange(key, newId)}
+                        placeholder={t("opencode.modelId", {
+                          defaultValue: "Model ID",
+                        })}
+                      />
+                      {fetchedModels.length > 0 && (
+                        <ModelDropdown
+                          models={fetchedModels}
+                          onSelect={(id) => handleModelIdChange(key, id)}
+                        />
+                      )}
+                    </div>
+                    <Input
+                      value={model.name}
+                      onChange={(e) =>
+                        handleModelNameChange(key, e.target.value)
+                      }
+                      placeholder={t("opencode.modelName", {
+                        defaultValue: "Display Name",
+                      })}
+                      className="flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleRemoveModel(key)}
+                      className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  {/* Expanded model details */}
+                  {expandedModels.has(key) && (
+                    <div className="ml-9 pl-4 border-l-2 border-muted space-y-3">
+                      {/* Model Properties (extra fields like variants, cost) */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            {t("opencode.modelExtraFields", {
+                              defaultValue: "模型属性",
+                            })}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleAddModelExtraField(key)}
+                            className="h-6 px-2 gap-1"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </Button>
+                        </div>
+                        {Object.keys(getModelExtraFields(model)).length ===
+                        0 ? (
+                          <p className="text-xs text-muted-foreground py-1">
+                            {t("opencode.noModelExtraFields", {
+                              defaultValue:
+                                "模型属性 (variants, cost 等)，点击 + 添加",
+                            })}
+                          </p>
+                        ) : (
+                          Object.entries(getModelExtraFields(model)).map(
+                            ([fKey, fValue]) => (
+                              <div
+                                key={fKey}
+                                className="flex items-center gap-2"
+                              >
+                                <ModelOptionKeyInput
+                                  optionKey={fKey}
+                                  onChange={(newKey) =>
+                                    handleModelExtraFieldKeyChange(
+                                      key,
+                                      fKey,
+                                      newKey,
+                                    )
+                                  }
+                                  placeholder={t(
+                                    "opencode.modelExtraFieldKeyPlaceholder",
+                                    {
+                                      defaultValue: "variants",
+                                    },
+                                  )}
+                                />
+                                <Input
+                                  value={fValue}
+                                  onChange={(e) =>
+                                    handleModelExtraFieldValueChange(
+                                      key,
+                                      fKey,
+                                      e.target.value,
+                                    )
+                                  }
+                                  placeholder={t(
+                                    "opencode.modelOptionValuePlaceholder",
+                                    {
+                                      defaultValue: '{"order": ["baseten"]}',
+                                    },
+                                  )}
+                                  className="flex-1"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() =>
+                                    handleRemoveModelExtraField(key, fKey)
+                                  }
+                                  className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            ),
+                          )
+                        )}
+                      </div>
+
+                      {/* SDK Options (model.options) */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            {t("opencode.sdkOptions", {
+                              defaultValue: "SDK 选项",
+                            })}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleAddModelOption(key)}
+                            className="h-6 px-2 gap-1"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </Button>
+                        </div>
+                        {Object.keys(model.options || {}).length === 0 ? (
+                          <p className="text-xs text-muted-foreground py-1">
+                            {t("opencode.noModelOptions", {
+                              defaultValue: "模型选项，点击 + 添加",
+                            })}
+                          </p>
+                        ) : (
+                          Object.entries(model.options || {}).map(
+                            ([optKey, optValue]) => (
+                              <div
+                                key={optKey}
+                                className="flex items-center gap-2"
+                              >
+                                <ModelOptionKeyInput
+                                  optionKey={optKey}
+                                  onChange={(newKey) =>
+                                    handleModelOptionKeyChange(
+                                      key,
+                                      optKey,
+                                      newKey,
+                                    )
+                                  }
+                                  placeholder={t(
+                                    "opencode.modelOptionKeyPlaceholder",
+                                    {
+                                      defaultValue: "provider",
+                                    },
+                                  )}
+                                />
+                                <Input
+                                  value={
+                                    typeof optValue === "string"
+                                      ? optValue
+                                      : JSON.stringify(optValue)
+                                  }
+                                  onChange={(e) =>
+                                    handleModelOptionValueChange(
+                                      key,
+                                      optKey,
+                                      e.target.value,
+                                    )
+                                  }
+                                  placeholder={t(
+                                    "opencode.modelOptionValuePlaceholder",
+                                    {
+                                      defaultValue: '{"order": ["baseten"]}',
+                                    },
+                                  )}
+                                  className="flex-1"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() =>
+                                    handleRemoveModelOption(key, optKey)
+                                  }
+                                  className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            ),
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <p className="text-xs text-muted-foreground">
+            {t("opencode.modelsHint", {
+              defaultValue:
+                "Configure available models. Model ID is the API identifier, Display Name is shown in the UI.",
+            })}
+          </p>
+        </div>
       </div>
-    </>
+    </div>
   );
 }

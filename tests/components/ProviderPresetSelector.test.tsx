@@ -68,4 +68,39 @@ describe("ProviderPresetSelector", () => {
       screen.getAllByRole("button").map((button) => button.textContent),
     ).toEqual(["providerPreset.custom", "First", "Second", "Third", "Fourth"]);
   });
+
+  it("保留合作预设但不显示合作星标", () => {
+    const Wrapper = () => {
+      const form = useForm();
+
+      return (
+        <Form {...form}>
+          <ProviderPresetSelector
+            selectedPresetId="custom"
+            presetEntries={[
+              {
+                id: "partner",
+                preset: {
+                  name: "Partner",
+                  websiteUrl: "https://partner.example.com",
+                  settingsConfig: {},
+                  category: "third_party",
+                  isPartner: true,
+                },
+              },
+            ]}
+            presetCategoryLabels={{ third_party: "第三方" }}
+            onPresetChange={vi.fn()}
+          />
+        </Form>
+      );
+    };
+
+    render(<Wrapper />);
+
+    expect(screen.getByRole("button", { name: "Partner" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Partner" }).querySelector("svg"),
+    ).toBeNull();
+  });
 });

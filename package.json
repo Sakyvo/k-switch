@@ -1,7 +1,7 @@
 {
-  "name": "cc-switch",
-  "version": "3.15.0",
-  "description": "All-in-One Assistant for Claude Code, Codex & Gemini CLI",
+  "name": "k-switch",
+  "version": "1.0.0",
+  "description": "A focused provider switcher and config-file manager for AI coding tools",
   "type": "module",
   "scripts": {
     "dev": "pnpm tauri dev",

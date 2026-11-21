@@ -7,9 +7,8 @@
 use crate::app_config::{AppType, InstalledSkill, UnmanagedSkill};
 use crate::error::format_skill_error;
 use crate::services::skill::{
-    DiscoverableSkill, ImportSkillSelection, MigrationResult, Skill, SkillBackupEntry, SkillRepo,
-    SkillService, SkillStorageLocation, SkillUninstallResult, SkillUpdateInfo,
-    SkillsShSearchResult,
+    DiscoverableSkill, ImportSkillSelection, Skill, SkillBackupEntry, SkillRepo, SkillService,
+    SkillUninstallResult, SkillUpdateInfo, SkillsShSearchResult,
 };
 use crate::store::AppState;
 use std::str::FromStr;
@@ -155,15 +154,6 @@ pub async fn update_skill(
         .update_skill(&app_state.db, &id)
         .await
         .map_err(|e| e.to_string())
-}
-
-/// 迁移 Skill 存储位置
-#[tauri::command]
-pub async fn migrate_skill_storage(
-    target: SkillStorageLocation,
-    app_state: State<'_, AppState>,
-) -> Result<MigrationResult, String> {
-    SkillService::migrate_storage(&app_state.db, target).map_err(|e| e.to_string())
 }
 
 /// 搜索 skills.sh 公共目录
@@ -333,4 +323,90 @@ pub fn install_skills_from_zip(
     let path = std::path::Path::new(&file_path);
 
     SkillService::install_from_zip(&app_state.db, path, &app_type).map_err(|e| e.to_string())
+}
+
+// ========== 磁盘发现 ==========
+
+static SKILL_DISCOVERY_WATCHERS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<u64, crate::discovery::SkillDiscoveryWatcher>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+static NEXT_SKILL_WATCH_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+const SKILL_DISCOVERY_CHANGED_EVENT: &str = "skill-discovery-changed";
+
+/// 读取磁盘上的 Skill 变体（内容一致的实例已聚合）
+#[tauri::command]
+pub fn discover_skill_variants() -> Result<Vec<crate::discovery::SkillVariant>, String> {
+    let discovered = crate::discovery::discover_skills().map_err(|error| error.to_string())?;
+    Ok(crate::discovery::aggregate_skills(discovered))
+}
+
+/// 开始监听 Skill 磁盘变化；仅在 Skills 页面可见期间存活
+#[tauri::command]
+pub async fn watch_skill_discovery(app: tauri::AppHandle) -> Result<u64, String> {
+    let watcher_app = app.clone();
+    let watcher = crate::discovery::SkillDiscoveryWatcher::watch(move || {
+        if let Err(error) = tauri::Emitter::emit(&watcher_app, SKILL_DISCOVERY_CHANGED_EVENT, ()) {
+            log::warn!("Failed to emit skill discovery change event: {error}");
+        }
+    })
+    .map_err(|error| error.to_string())?;
+
+    let watch_id = NEXT_SKILL_WATCH_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    SKILL_DISCOVERY_WATCHERS
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(watch_id, watcher);
+    Ok(watch_id)
+}
+
+/// 停止监听
+#[tauri::command]
+pub async fn unwatch_skill_discovery(watch_id: u64) -> Result<(), String> {
+    let watcher = SKILL_DISCOVERY_WATCHERS
+        .lock()
+        .map_err(|error| error.to_string())?
+        .remove(&watch_id);
+    drop(watcher);
+    Ok(())
+}
+
+/// 彻底删除一个 Skill 变体：移除它在所有应用中的全部磁盘实例
+#[tauri::command]
+pub fn delete_skill_variant_everywhere(
+    app_state: tauri::State<'_, crate::AppState>,
+    content_hash: String,
+    expected_paths: Vec<std::path::PathBuf>,
+) -> Result<crate::disk_deletion::DeletionReport, String> {
+    crate::disk_deletion::delete_skill_variant(&app_state.db, &content_hash, &expected_paths)
+        .map_err(|error| error.to_string())
+}
+
+/// 显式分发一个 Skill 变体到选定位置
+#[tauri::command]
+pub fn distribute_skill_variant_to(
+    content_hash: String,
+    source: std::path::PathBuf,
+    targets: Vec<crate::disk_distribution::DistributionTarget>,
+    mode: crate::disk_distribution::DistributionMode,
+) -> Result<crate::disk_distribution::DistributionReport, String> {
+    crate::disk_distribution::distribute_skill_variant(&content_hash, &source, &targets, mode)
+        .map_err(|error| error.to_string())
+}
+
+/// 从单个位置移除一个 Skill 实例
+#[tauri::command]
+pub fn remove_skill_instance(
+    app_state: tauri::State<'_, crate::AppState>,
+    path: std::path::PathBuf,
+) -> Result<crate::disk_deletion::DeletionReport, String> {
+    crate::disk_deletion::delete_skill_instance(&app_state.db, &path)
+        .map_err(|error| error.to_string())
+}
+
+/// 读取共享 Skill 位置的接管状态，并允许重试仍依赖外部母本的项
+#[tauri::command]
+pub fn retry_skill_retarget() -> Result<crate::skill_retarget::RetargetReport, String> {
+    crate::skill_retarget::retarget_skill_masters().map_err(|error| error.to_string())
 }

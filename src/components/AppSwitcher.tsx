@@ -1,8 +1,10 @@
 import type { AppId } from "@/lib/api";
 import type { VisibleApps } from "@/types";
+import { resolveAppOrder } from "@/lib/appOrder";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { cn } from "@/lib/utils";
 import { Monitor, Terminal } from "lucide-react";
+import { LAST_APP_STORAGE_KEY } from "@/config/liteIdentity";
 
 const APP_BADGE_ICON: Partial<
   Record<AppId, { icon: typeof Terminal; offsetY?: number }>
@@ -15,29 +17,19 @@ interface AppSwitcherProps {
   activeApp: AppId;
   onSwitch: (app: AppId) => void;
   visibleApps?: VisibleApps;
+  appOrder?: AppId[];
   compact?: boolean;
 }
-
-const ALL_APPS: AppId[] = [
-  "claude",
-  "claude-desktop",
-  "codex",
-  "gemini",
-  "opencode",
-  "openclaw",
-  "hermes",
-];
-const STORAGE_KEY = "cc-switch-last-app";
 
 export function AppSwitcher({
   activeApp,
   onSwitch,
   visibleApps,
-  compact,
+  appOrder,
 }: AppSwitcherProps) {
   const handleSwitch = (app: AppId) => {
     if (app === activeApp) return;
-    localStorage.setItem(STORAGE_KEY, app);
+    localStorage.setItem(LAST_APP_STORAGE_KEY, app);
     onSwitch(app);
   };
   const iconSize = 20;
@@ -49,6 +41,7 @@ export function AppSwitcher({
     opencode: "opencode",
     openclaw: "openclaw",
     hermes: "hermes",
+    pi: "pi",
   };
   const appDisplayName: Record<AppId, string> = {
     claude: "Claude Code",
@@ -58,10 +51,11 @@ export function AppSwitcher({
     opencode: "OpenCode",
     openclaw: "OpenClaw",
     hermes: "Hermes",
+    pi: "pi",
   };
 
   // Filter apps based on visibility settings (default all visible)
-  const appsToShow = ALL_APPS.filter((app) => {
+  const appsToShow = resolveAppOrder(appOrder).filter((app) => {
     if (!visibleApps) return true;
     return visibleApps[app];
   });
@@ -72,13 +66,16 @@ export function AppSwitcher({
         const badgeConfig = APP_BADGE_ICON[app];
         const BadgeIcon = badgeConfig?.icon;
         const isActive = activeApp === app;
+        const displayName = appDisplayName[app];
         return (
           <button
             key={app}
             type="button"
             onClick={() => handleSwitch(app)}
+            aria-label={displayName}
+            title={displayName}
             className={cn(
-              "group inline-flex items-center px-3 h-8 rounded-md text-sm font-medium transition-all duration-200",
+              "group inline-flex items-center justify-center px-3 h-8 rounded-md text-sm font-medium transition-all duration-200",
               isActive
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground hover:bg-background/50",
@@ -87,7 +84,7 @@ export function AppSwitcher({
             <span className="relative inline-flex shrink-0">
               <ProviderIcon
                 icon={appIconName[app]}
-                name={appDisplayName[app]}
+                name={displayName}
                 size={iconSize}
               />
               {BadgeIcon && (
@@ -111,16 +108,6 @@ export function AppSwitcher({
                   />
                 </span>
               )}
-            </span>
-            <span
-              className={cn(
-                "transition-all duration-200 whitespace-nowrap overflow-hidden",
-                compact
-                  ? "max-w-0 opacity-0 ml-0"
-                  : "max-w-[90px] opacity-100 ml-2",
-              )}
-            >
-              {appDisplayName[app]}
             </span>
           </button>
         );

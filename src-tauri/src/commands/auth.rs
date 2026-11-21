@@ -19,6 +19,7 @@ pub struct ManagedAuthAccount {
     pub authenticated_at: i64,
     pub is_default: bool,
     pub github_domain: String,
+    pub needs_relogin: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -27,6 +28,7 @@ pub struct ManagedAuthStatus {
     pub authenticated: bool,
     pub default_account_id: Option<String>,
     pub migration_error: Option<String>,
+    pub migration_origin: Option<String>,
     pub accounts: Vec<ManagedAuthAccount>,
 }
 
@@ -61,6 +63,7 @@ fn map_account(
         avatar_url: account.avatar_url,
         authenticated_at: account.authenticated_at,
         github_domain: account.github_domain,
+        needs_relogin: account.needs_relogin,
     }
 }
 
@@ -199,6 +202,7 @@ pub async fn auth_get_status(
                 authenticated: status.authenticated,
                 default_account_id: default_account_id.clone(),
                 migration_error: status.migration_error,
+                migration_origin: status.migration_origin,
                 accounts: status
                     .accounts
                     .into_iter()
@@ -217,6 +221,7 @@ pub async fn auth_get_status(
                 authenticated: status.authenticated,
                 default_account_id: default_account_id.clone(),
                 migration_error: None,
+                migration_origin: status.migration_origin,
                 accounts: status
                     .accounts
                     .into_iter()
@@ -301,5 +306,40 @@ pub async fn auth_logout(
             auth_manager.clear_auth().await.map_err(|e| e.to_string())
         }
         _ => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn managed_status_exposes_migration_origin_and_account_relogin_state() {
+        let account = map_account(
+            AUTH_PROVIDER_CODEX_OAUTH,
+            GitHubAccount {
+                id: "account-1".to_string(),
+                login: "user@example.com".to_string(),
+                avatar_url: None,
+                authenticated_at: 1,
+                github_domain: "github.com".to_string(),
+                needs_relogin: true,
+            },
+            Some("account-1"),
+        );
+        assert!(account.needs_relogin);
+
+        let value = serde_json::to_value(ManagedAuthStatus {
+            provider: AUTH_PROVIDER_CODEX_OAUTH.to_string(),
+            authenticated: true,
+            default_account_id: Some("account-1".to_string()),
+            migration_error: None,
+            migration_origin: Some("official-cc-switch".to_string()),
+            accounts: vec![account],
+        })
+        .unwrap();
+
+        assert_eq!(value["migration_origin"], "official-cc-switch");
+        assert_eq!(value["accounts"][0]["needs_relogin"], true);
     }
 }

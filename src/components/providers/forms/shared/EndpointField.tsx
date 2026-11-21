@@ -1,8 +1,14 @@
 import { useTranslation } from "react-i18next";
-import { FormLabel } from "@/components/ui/form";
+import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Link2, Zap } from "lucide-react";
+import { Link2, Lightbulb, Zap } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 interface EndpointFieldProps {
   id: string;
@@ -16,6 +22,10 @@ interface EndpointFieldProps {
   onManageClick?: () => void;
   manageButtonLabel?: string;
   showFullUrlToggle?: boolean;
+  /** 139: false 时不在字段内渲染提示条(由父级渲染整行提示) */
+  inlineHint?: boolean;
+  /** 将提示改为「管理与测速」左侧灯泡的 hover tooltip */
+  hintInTooltip?: boolean;
   isFullUrl?: boolean;
   onFullUrlChange?: (value: boolean) => void;
 }
@@ -32,6 +42,8 @@ export function EndpointField({
   onManageClick,
   manageButtonLabel,
   showFullUrlToggle = false,
+  inlineHint = true,
+  hintInTooltip = false,
   isFullUrl = false,
   onFullUrlChange,
 }: EndpointFieldProps) {
@@ -48,12 +60,13 @@ export function EndpointField({
             "💡 请填写完整请求 URL，并且必须开启代理后使用；代理将直接使用此 URL，不拼接路径",
         })
       : hint;
+  const tooltipHint = effectiveHint?.replace(/^\s*💡\s*/, "");
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex h-9 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <FormLabel htmlFor={id}>{label}</FormLabel>
+          <Label htmlFor={id}>{label}</Label>
           {showFullUrlToggle && onFullUrlChange ? (
             <div className="flex items-center gap-2 rounded-full border border-border/70 bg-muted/30 px-2.5 py-1">
               <Link2
@@ -81,15 +94,41 @@ export function EndpointField({
             </div>
           ) : null}
         </div>
-        {showManageButton && onManageClick ? (
-          <button
-            type="button"
-            onClick={onManageClick}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <Zap className="h-3.5 w-3.5" />
-            {manageButtonLabel || defaultManageLabel}
-          </button>
+        {hintInTooltip || (showManageButton && onManageClick) ? (
+          <div className="flex items-center gap-3">
+            {hintInTooltip && effectiveHint ? (
+              <TooltipProvider delayDuration={150}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={tooltipHint}
+                      className="flex items-center text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <Lightbulb className="h-3.5 w-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    align="end"
+                    className="max-w-sm text-xs leading-relaxed"
+                  >
+                    {tooltipHint}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : null}
+            {showManageButton && onManageClick ? (
+              <button
+                type="button"
+                onClick={onManageClick}
+                className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                {manageButtonLabel || defaultManageLabel}
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       <Input
@@ -100,11 +139,9 @@ export function EndpointField({
         placeholder={placeholder}
         autoComplete="off"
       />
-      {effectiveHint ? (
-        <div className="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
-          <p className="text-xs text-amber-600 dark:text-amber-400">
-            {effectiveHint}
-          </p>
+      {!hintInTooltip && inlineHint && effectiveHint ? (
+        <div className="p-3 bg-primary text-primary-foreground border border-primary rounded-lg">
+          <p className="text-xs">{effectiveHint}</p>
         </div>
       ) : null}
     </div>

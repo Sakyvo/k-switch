@@ -33,6 +33,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { settingsApi } from "@/lib/api";
+import { DEFAULT_WEBDAV_ROOT } from "@/config/liteIdentity";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { SettingsFormState } from "@/hooks/useSettings";
 import type { RemoteSnapshotInfo, WebDavSyncSettings } from "@/types";
@@ -107,7 +108,7 @@ function buildPasswordPreservationKey(values: {
   return JSON.stringify({
     baseUrl: values.baseUrl ?? "",
     username: values.username ?? "",
-    remoteRoot: values.remoteRoot ?? "cc-switch-sync",
+    remoteRoot: values.remoteRoot ?? DEFAULT_WEBDAV_ROOT,
     profile: values.profile ?? "default",
   });
 }
@@ -191,7 +192,7 @@ export function WebdavSyncSection({
     baseUrl: config?.baseUrl ?? "",
     username: config?.username ?? "",
     password: config?.password ?? "",
-    remoteRoot: config?.remoteRoot ?? "cc-switch-sync",
+    remoteRoot: config?.remoteRoot ?? DEFAULT_WEBDAV_ROOT,
     profile: config?.profile ?? "default",
     autoSync: config?.autoSync ?? false,
   }));
@@ -226,7 +227,7 @@ export function WebdavSyncSection({
     setForm(() => {
       const nextBaseUrl = config.baseUrl ?? "";
       const nextUsername = config.username ?? "";
-      const nextRemoteRoot = config.remoteRoot ?? "cc-switch-sync";
+      const nextRemoteRoot = config.remoteRoot ?? DEFAULT_WEBDAV_ROOT;
       const nextProfile = config.profile ?? "default";
       const nextKey = buildPasswordPreservationKey({
         baseUrl: nextBaseUrl,
@@ -332,7 +333,7 @@ export function WebdavSyncSection({
       username: form.username.trim(),
       // 未重新触碰密码时，提交空值让后端沿用已保存密码，表单里的值仅用于 UI 显示
       password: passwordTouched ? form.password : "",
-      remoteRoot: form.remoteRoot.trim() || "cc-switch-sync",
+      remoteRoot: form.remoteRoot.trim() || DEFAULT_WEBDAV_ROOT,
       profile: form.profile.trim() || "default",
       autoSync: form.autoSync,
     };
@@ -534,7 +535,7 @@ export function WebdavSyncSection({
   const lastError = config?.status?.lastError?.trim();
   const showAutoSyncError =
     !!lastError && config?.status?.lastErrorSource === "auto";
-  const currentRemotePath = `/${form.remoteRoot.trim() || "cc-switch-sync"}/v2/db-v6/${form.profile.trim() || "default"}`;
+  const currentRemotePath = `/${form.remoteRoot.trim() || DEFAULT_WEBDAV_ROOT}/v2/db-v6/${form.profile.trim() || "default"}`;
   const remoteDbCompatDisplay = formatDbCompatVersion(
     remoteInfo?.dbCompatVersion,
   );
@@ -643,7 +644,7 @@ export function WebdavSyncSection({
             <Input
               value={form.remoteRoot}
               onChange={(e) => updateField("remoteRoot", e.target.value)}
-              placeholder="cc-switch-sync"
+              placeholder={DEFAULT_WEBDAV_ROOT}
               className="text-xs flex-1"
               disabled={isLoading}
             />
@@ -729,8 +730,8 @@ export function WebdavSyncSection({
 
           {/* Save status indicator */}
           {dirty && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-amber-500 dark:text-amber-400 animate-in fade-in duration-200">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
+            <span className="inline-flex items-center gap-1.5 text-xs text-kaiser-500 dark:text-kaiser-400 animate-in fade-in duration-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-kaiser-500 dark:bg-kaiser-400" />
               {t("settings.webdavSync.unsaved")}
             </span>
           )}
@@ -855,7 +856,7 @@ export function WebdavSyncSection({
                   </p>
                 )}
                 {remoteInfo && remoteIsLegacy && (
-                  <p className="font-medium text-amber-600 dark:text-amber-400">
+                  <p className="font-medium text-kaiser-600 dark:text-kaiser-400">
                     {t("settings.webdavSync.confirmUpload.legacyNotice")}
                   </p>
                 )}
@@ -925,7 +926,7 @@ export function WebdavSyncSection({
                   </dl>
                 )}
                 {remoteInfo?.layout === "legacy" && (
-                  <p className="font-medium text-amber-600 dark:text-amber-400">
+                  <p className="font-medium text-kaiser-600 dark:text-kaiser-400">
                     {t("settings.webdavSync.confirmDownload.legacyNotice")}
                   </p>
                 )}

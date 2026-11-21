@@ -4,6 +4,7 @@
 //! 主要面向第三方聚合站（硅基流动、OpenRouter 等），以及把 Anthropic
 //! 协议挂在兼容子路径上的官方供应商（DeepSeek、Kimi、智谱 GLM 等）。
 
+use reqwest::header::{self, HeaderMap, HeaderValue};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -47,6 +48,18 @@ const KNOWN_COMPAT_SUFFIXES: &[&str] = &[
     "/claude",
 ];
 
+/// 把自定义请求头合并进已有集合。
+///
+/// `reqwest::RequestBuilder::header` 采用 append 语义，同名头会一起发送；
+/// 这里用 `HeaderMap::insert`（头名不区分大小写替换），保证自定义值覆盖内置
+/// 默认值而不是叠加，最终只挂载一次。
+fn merge_headers(target: &mut HeaderMap, extra: Option<&HeaderMap>) {
+    let Some(extra) = extra else { return };
+    for (name, value) in extra {
+        target.insert(name.clone(), value.clone());
+    }
+}
+
 /// 获取供应商的可用模型列表
 ///
 /// 使用 OpenAI 兼容的 GET /v1/models 端点，按候选列表顺序尝试。
@@ -55,6 +68,20 @@ pub async fn fetch_models(
     api_key: &str,
     is_full_url: bool,
     models_url_override: Option<&str>,
+) -> Result<Vec<FetchedModel>, String> {
+    fetch_models_with_headers(base_url, api_key, is_full_url, models_url_override, None).await
+}
+
+/// 与 [`fetch_models`] 相同，但允许显式自定义请求头。
+///
+/// 自定义头最后写入且按头名（不区分大小写）替换内置默认值，
+/// 保证自定义 `User-Agent` / `Accept` 不会与默认值一起重复发送。
+pub async fn fetch_models_with_headers(
+    base_url: &str,
+    api_key: &str,
+    is_full_url: bool,
+    models_url_override: Option<&str>,
+    headers: Option<&HeaderMap>,
 ) -> Result<Vec<FetchedModel>, String> {
     if api_key.is_empty() {
         return Err("API Key is required to fetch models".to_string());
@@ -66,9 +93,14 @@ pub async fn fetch_models(
 
     for url in &candidates {
         log::debug!("[ModelFetch] Trying endpoint: {url}");
+        let mut request_headers = HeaderMap::new();
+        if let Ok(value) = HeaderValue::from_str(&format!("Bearer {api_key}")) {
+            request_headers.insert(header::AUTHORIZATION, value);
+        }
+        merge_headers(&mut request_headers, headers);
         let response = match client
             .get(url)
-            .header("Authorization", format!("Bearer {api_key}"))
+            .headers(request_headers)
             .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
             .send()
             .await
@@ -210,9 +242,212 @@ fn strip_compat_suffix(base_url: &str) -> Option<&str> {
     None
 }
 
+/// Anthropic 协议的 /v1/models 响应格式
+#[derive(Debug, Deserialize)]
+struct AnthropicModelsResponse {
+    data: Option<Vec<AnthropicModelEntry>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AnthropicModelEntry {
+    id: String,
+    // 保留字段以校验响应形状；当前仅使用 id
+    #[serde(default)]
+    #[allow(dead_code)]
+    display_name: Option<String>,
+}
+
+/// Anthropic 协议拉取模型：GET {base}/v1/models（x-api-key + anthropic-version）。
+///
+/// `headers` 为可选的自定义请求头，按头名不区分大小写替换内置默认值。
+pub async fn fetch_models_anthropic_with_headers(
+    base_url: &str,
+    api_key: &str,
+    headers: Option<&HeaderMap>,
+) -> Result<Vec<FetchedModel>, String> {
+    if api_key.is_empty() {
+        return Err("API Key is required to fetch models".to_string());
+    }
+
+    let base = base_url.trim_end_matches('/');
+    let candidates = [format!("{base}/v1/models"), format!("{base}/models")];
+    let client = crate::proxy::http_client::get();
+    let mut last_err: Option<String> = None;
+
+    for url in &candidates {
+        let mut request_headers = HeaderMap::new();
+        if let Ok(value) = HeaderValue::from_str(api_key) {
+            request_headers.insert("x-api-key", value);
+        }
+        request_headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
+        merge_headers(&mut request_headers, headers);
+        let response = match client
+            .get(url)
+            .headers(request_headers)
+            .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => return Err(format!("Request failed: {e}")),
+        };
+        let status = response.status();
+        if status.is_success() {
+            let resp: AnthropicModelsResponse = response
+                .json()
+                .await
+                .map_err(|e| format!("Failed to parse response: {e}"))?;
+            let mut models: Vec<FetchedModel> = resp
+                .data
+                .unwrap_or_default()
+                .into_iter()
+                .map(|m| FetchedModel {
+                    id: m.id,
+                    owned_by: None,
+                })
+                .collect();
+            models.sort_by(|a, b| a.id.cmp(&b.id));
+            return Ok(models);
+        }
+        if status == StatusCode::NOT_FOUND || status == StatusCode::METHOD_NOT_ALLOWED {
+            let body = truncate_body(response.text().await.unwrap_or_default());
+            last_err = Some(format!("HTTP {status}: {body}"));
+            continue;
+        }
+        let body = truncate_body(response.text().await.unwrap_or_default());
+        return Err(format!("HTTP {status}: {body}"));
+    }
+
+    Err(format!(
+        "All candidates failed: {}",
+        last_err.unwrap_or_else(|| "no candidates".to_string())
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 最小请求头捕获服务：记录 /v1/models 收到的请求头
+    async fn start_header_capture_server(
+    ) -> (String, tokio::sync::mpsc::Receiver<Vec<(String, String)>>) {
+        use axum::extract::State;
+        use axum::routing::any;
+        use axum::Router;
+
+        async fn handler(
+            State(sender): State<tokio::sync::mpsc::Sender<Vec<(String, String)>>>,
+            headers: axum::http::HeaderMap,
+        ) -> axum::response::Response {
+            let list = headers
+                .iter()
+                .map(|(name, value)| {
+                    (
+                        name.as_str().to_string(),
+                        value.to_str().unwrap_or_default().to_string(),
+                    )
+                })
+                .collect();
+            let _ = sender.send(list).await;
+            axum::response::IntoResponse::into_response((
+                [(axum::http::header::CONTENT_TYPE, "application/json")],
+                r#"{"data":[{"id":"m1"}]}"#,
+            ))
+        }
+
+        let (sender, receiver) = tokio::sync::mpsc::channel(4);
+        let app = Router::new().fallback(any(handler)).with_state(sender);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind capture server");
+        let address = listener.local_addr().expect("address");
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve capture");
+        });
+        (format!("http://{address}"), receiver)
+    }
+
+    fn header_value(headers: &[(String, String)], name: &str) -> Vec<String> {
+        headers
+            .iter()
+            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn custom_headers_replace_defaults_without_duplicates() {
+        let (base_url, mut captured) = start_header_capture_server().await;
+        let mut extra = HeaderMap::new();
+        extra.insert(
+            "Accept",
+            HeaderValue::from_static("application/json, text/event-stream"),
+        );
+        extra.insert("User-Agent", HeaderValue::from_static("codex_cli_rs/1.2.4"));
+        extra.insert("X-Relay", HeaderValue::from_static("on"));
+
+        let models =
+            fetch_models_with_headers(&base_url, "synthetic-key", false, None, Some(&extra))
+                .await
+                .expect("fetch models");
+        assert_eq!(models.len(), 1);
+
+        let headers = captured.recv().await.expect("captured request");
+        assert_eq!(
+            header_value(&headers, "accept"),
+            vec!["application/json, text/event-stream"]
+        );
+        assert_eq!(
+            header_value(&headers, "user-agent"),
+            vec!["codex_cli_rs/1.2.4"]
+        );
+        assert_eq!(header_value(&headers, "x-relay"), vec!["on"]);
+        // 认证沿用原链路
+        assert_eq!(
+            header_value(&headers, "authorization"),
+            vec!["Bearer synthetic-key"]
+        );
+    }
+
+    #[tokio::test]
+    async fn without_custom_headers_behaviour_is_unchanged() {
+        let (base_url, mut captured) = start_header_capture_server().await;
+        fetch_models(&base_url, "synthetic-key", false, None)
+            .await
+            .expect("fetch models");
+        let headers = captured.recv().await.expect("captured request");
+        assert!(header_value(&headers, "user-agent").is_empty());
+        assert_eq!(
+            header_value(&headers, "authorization"),
+            vec!["Bearer synthetic-key"]
+        );
+    }
+
+    #[test]
+    fn anthropic_response_parses_and_sorts() {
+        let body = r#"{"data":[{"id":"claude-b","display_name":"B"},{"id":"claude-a","display_name":"A"}]}"#;
+        let resp: AnthropicModelsResponse = serde_json::from_str(body).unwrap();
+        let mut models: Vec<FetchedModel> = resp
+            .data
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| FetchedModel {
+                id: m.id,
+                owned_by: None,
+            })
+            .collect();
+        models.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(
+            models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            vec!["claude-a", "claude-b"]
+        );
+    }
+
+    #[test]
+    fn anthropic_response_without_data_is_empty() {
+        let resp: AnthropicModelsResponse = serde_json::from_str("{}").unwrap();
+        assert!(resp.data.unwrap_or_default().is_empty());
+    }
 
     #[test]
     fn test_candidates_plain_root() {

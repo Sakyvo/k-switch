@@ -28,10 +28,11 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
     setShowKey(!showKey);
   };
 
-  const inputClass = `w-full px-3 py-2 pr-10 border rounded-lg text-sm transition-colors ${
+  // 139: 与 EndpointField 的 ui Input 统一 h-9 行高,消除字段底部参差
+  const inputClass = `flex h-9 w-full rounded-md border px-3 pr-10 text-sm shadow-sm transition-colors ${
     disabled
       ? "bg-muted border-border-default text-muted-foreground cursor-not-allowed"
-      : "border-border-default bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20"
+      : "border-border-default bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
   }`;
 
   return (

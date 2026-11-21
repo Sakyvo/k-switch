@@ -36,6 +36,27 @@ describe("useModelState", () => {
     expect(result.current.defaultHaikuModelName).toBe("legacy-small");
   });
 
+  it("hydrates the explicit Fable model and display name", () => {
+    const settingsConfig = JSON.stringify({
+      env: {
+        ANTHROPIC_MODEL: "fallback-model",
+        ANTHROPIC_DEFAULT_OPUS_MODEL: "opus-model",
+        ANTHROPIC_DEFAULT_FABLE_MODEL: "fable-model[1M]",
+        ANTHROPIC_DEFAULT_FABLE_MODEL_NAME: "Fable Model",
+      },
+    });
+
+    const { result } = renderHook(() =>
+      useModelState({
+        settingsConfig,
+        onConfigChange: vi.fn(),
+      }),
+    );
+
+    expect(result.current.defaultFableModel).toBe("fable-model[1M]");
+    expect(result.current.defaultFableModelName).toBe("Fable Model");
+  });
+
   it("writes and clears role display-name env fields without changing model mapping", () => {
     let latestConfig = JSON.stringify({
       env: {

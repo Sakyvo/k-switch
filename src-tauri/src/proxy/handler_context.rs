@@ -12,7 +12,6 @@ use crate::proxy::{
     ProxyError,
 };
 use axum::http::HeaderMap;
-use std::time::Instant;
 
 /// 流式超时配置
 #[derive(Debug, Clone, Copy)]
@@ -33,8 +32,6 @@ pub struct StreamingTimeoutConfig {
 /// - 日志标签
 /// - Session ID（用于日志关联）
 pub struct RequestContext {
-    /// 请求开始时间
-    pub start_time: Instant,
     /// 应用级代理配置（per-app，包含重试次数和超时配置）
     pub app_config: AppProxyConfig,
     /// 选中的 Provider（故障转移链的第一个）
@@ -51,6 +48,7 @@ pub struct RequestContext {
     /// 日志标签（如 "Claude"、"Codex"、"Gemini"）
     pub tag: &'static str,
     /// 应用类型字符串（如 "claude"、"codex"、"gemini"）
+    #[allow(dead_code)]
     pub app_type_str: &'static str,
     /// 应用类型（预留，目前通过 app_type_str 使用）
     #[allow(dead_code)]
@@ -88,8 +86,6 @@ impl RequestContext {
         tag: &'static str,
         app_type_str: &'static str,
     ) -> Result<Self, ProxyError> {
-        let start_time = Instant::now();
-
         // 从数据库读取应用级代理配置（per-app）
         let app_config = state
             .db
@@ -153,7 +149,6 @@ impl RequestContext {
         );
 
         Ok(Self {
-            start_time,
             app_config,
             provider,
             providers,
@@ -242,12 +237,6 @@ impl RequestContext {
     /// 返回在创建上下文时已选择的 providers，避免重复调用 select_providers()
     pub fn get_providers(&self) -> Vec<Provider> {
         self.providers.clone()
-    }
-
-    /// 计算请求延迟（毫秒）
-    #[inline]
-    pub fn latency_ms(&self) -> u64 {
-        self.start_time.elapsed().as_millis() as u64
     }
 
     /// 获取流式超时配置

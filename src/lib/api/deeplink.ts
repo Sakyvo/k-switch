@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type ResourceType = "provider" | "prompt" | "mcp" | "skill";
+export type ResourceType = "provider" | "mcp" | "skill";
 
 export interface DeepLinkImportRequest {
   version: string;
@@ -21,10 +21,6 @@ export interface DeepLinkImportRequest {
   haikuModel?: string;
   sonnetModel?: string;
   opusModel?: string;
-
-  // Prompt fields
-  content?: string;
-  description?: string;
 
   // MCP fields
   apps?: string; // "claude,codex,gemini"
@@ -60,7 +56,6 @@ export interface McpImportResult {
 
 export type ImportResult =
   | { type: "provider"; id: string }
-  | { type: "prompt"; id: string }
   | {
       type: "mcp";
       importedCount: number;
@@ -72,7 +67,7 @@ export type ImportResult =
 export const deeplinkApi = {
   /**
    * Parse a deep link URL
-   * @param url The ccswitch:// URL to parse
+   * @param url The k-switch:// URL to parse
    * @returns Parsed deep link request
    */
   parseDeeplink: async (url: string): Promise<DeepLinkImportRequest> => {

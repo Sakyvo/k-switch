@@ -2,9 +2,10 @@ use indexmap::IndexMap;
 use tauri::{Emitter, State};
 
 use crate::app_config::AppType;
-use crate::commands::copilot::CopilotAuthState;
 use crate::error::AppError;
-use crate::provider::{ClaudeDesktopMode, Provider};
+use crate::provider::{
+    ClaudeDesktopMode, CommonConfigProfile, NewProviderCommonConfigPolicy, Provider,
+};
 use crate::services::{
     EndpointLatency, ProviderService, ProviderSortUpdate, SpeedtestService, SwitchResult,
 };
@@ -12,10 +13,6 @@ use crate::store::AppState;
 use std::str::FromStr;
 
 // 常量定义
-const TEMPLATE_TYPE_GITHUB_COPILOT: &str = "github_copilot";
-const TEMPLATE_TYPE_TOKEN_PLAN: &str = "token_plan";
-const TEMPLATE_TYPE_BALANCE: &str = "balance";
-const COPILOT_UNIT_PREMIUM: &str = "requests";
 
 /// 获取所有供应商
 #[tauri::command]
@@ -31,6 +28,119 @@ pub fn get_providers(
 pub fn get_current_provider(state: State<'_, AppState>, app: String) -> Result<String, String> {
     let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
     ProviderService::current(state.inner(), app_type).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_codex_default_model(state: State<'_, AppState>) -> Result<String, String> {
+    ProviderService::get_codex_default_model(state.inner()).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn set_codex_default_model(
+    state: State<'_, AppState>,
+    model: String,
+) -> Result<String, String> {
+    ProviderService::set_codex_default_model(state.inner(), &model)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn get_common_config_profiles(
+    state: State<'_, AppState>,
+    app: String,
+    kind: Option<String>,
+) -> Result<Vec<CommonConfigProfile>, String> {
+    let app_type = AppType::from_str(&app).map_err(|error| error.to_string())?;
+    // default 内容始终取磁盘实时视图,与 list_common_config_profiles_live 同源
+    crate::common_config_templates::list_profiles_with_live_default_by_kind(
+        &state.db,
+        &app_type,
+        kind.as_deref(),
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn create_common_config_profile(
+    state: State<'_, AppState>,
+    app: String,
+    kind: Option<String>,
+) -> Result<CommonConfigProfile, String> {
+    let app_type = AppType::from_str(&app).map_err(|error| error.to_string())?;
+    let kind_str = kind.as_deref().unwrap_or("global");
+    if kind_str == "provider" {
+        // 服务商档案种子：从激活路由表提取非身份键
+        let live = crate::layered_config::read_live_provider_common_config(&app_type)
+            .map_err(|e| e.to_string())?;
+        let content = crate::layered_config::render_config_text(&app_type, &live)
+            .map_err(|e| e.to_string())?;
+        state
+            .db
+            .create_common_config_profile_with_kind(app_type.as_str(), &content, "provider")
+            .map_err(|error| error.to_string())
+    } else {
+        ProviderService::create_common_config_profile(state.inner(), app_type)
+            .map_err(|error| error.to_string())
+    }
+}
+
+#[tauri::command]
+pub fn save_common_config_profile(
+    state: State<'_, AppState>,
+    app: String,
+    id: String,
+    name: String,
+    content: String,
+) -> Result<CommonConfigProfile, String> {
+    let app_type = AppType::from_str(&app).map_err(|error| error.to_string())?;
+    ProviderService::save_common_config_profile(state.inner(), app_type, &id, &name, &content)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn delete_common_config_profile(
+    state: State<'_, AppState>,
+    app: String,
+    id: String,
+) -> Result<bool, String> {
+    let app_type = AppType::from_str(&app).map_err(|error| error.to_string())?;
+    ProviderService::delete_common_config_profile(state.inner(), app_type, &id)
+        .map(|()| true)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn set_provider_common_config_profile(
+    state: State<'_, AppState>,
+    app: String,
+    #[allow(non_snake_case)] providerId: String,
+    #[allow(non_snake_case)] profileId: Option<String>,
+) -> Result<Provider, String> {
+    let app_type = AppType::from_str(&app).map_err(|error| error.to_string())?;
+    ProviderService::set_provider_common_config_profile(
+        state.inner(),
+        app_type,
+        &providerId,
+        profileId.as_deref(),
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn get_new_provider_common_config_policy(
+    state: State<'_, AppState>,
+) -> Result<NewProviderCommonConfigPolicy, String> {
+    ProviderService::get_new_provider_common_config_policy(state.inner())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn save_new_provider_common_config_policy(
+    state: State<'_, AppState>,
+    policy: NewProviderCommonConfigPolicy,
+) -> Result<NewProviderCommonConfigPolicy, String> {
+    ProviderService::save_new_provider_common_config_policy(state.inner(), policy)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -109,31 +219,7 @@ pub fn switch_provider(
 }
 
 fn import_default_config_internal(state: &AppState, app_type: AppType) -> Result<bool, AppError> {
-    let imported = ProviderService::import_default_config(state, app_type.clone())?;
-
-    if imported {
-        // Extract common config snippet (mirrors old startup logic in lib.rs)
-        if state
-            .db
-            .should_auto_extract_config_snippet(app_type.as_str())?
-        {
-            match ProviderService::extract_common_config_snippet(state, app_type.clone()) {
-                Ok(snippet) if !snippet.is_empty() && snippet != "{}" => {
-                    let _ = state
-                        .db
-                        .set_config_snippet(app_type.as_str(), Some(snippet));
-                    let _ = state
-                        .db
-                        .set_config_snippet_cleared(app_type.as_str(), false);
-                }
-                _ => {}
-            }
-        }
-
-        ProviderService::migrate_legacy_common_config_usage_if_needed(state, app_type.clone())?;
-    }
-
-    Ok(imported)
+    ProviderService::import_default_config(state, app_type)
 }
 
 #[cfg_attr(not(feature = "test-hooks"), doc(hidden))]
@@ -220,6 +306,14 @@ pub fn import_claude_desktop_providers_from_claude(
 }
 
 fn claude_provider_models_are_claude_safe(provider: &Provider) -> bool {
+    let defaults = crate::claude_desktop_config::default_proxy_routes();
+    claude_provider_models_are_claude_safe_with_defaults(provider, &defaults)
+}
+
+fn claude_provider_models_are_claude_safe_with_defaults(
+    provider: &Provider,
+    defaults: &[crate::claude_desktop_config::ClaudeDesktopDefaultRoute],
+) -> bool {
     let Some(env) = provider
         .settings_config
         .get("env")
@@ -228,21 +322,24 @@ fn claude_provider_models_are_claude_safe(provider: &Provider) -> bool {
         return true;
     };
 
-    [
-        "ANTHROPIC_MODEL",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL",
-    ]
-    .into_iter()
-    .filter_map(|key| env.get(key).and_then(|value| value.as_str()))
-    .map(str::trim)
-    .filter(|value| !value.is_empty())
-    .all(crate::claude_desktop_config::is_claude_safe_model_id)
+    std::iter::once("ANTHROPIC_MODEL")
+        .chain(defaults.iter().map(|route| route.env_key))
+        .filter_map(|key| env.get(key).and_then(|value| value.as_str()))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .all(crate::claude_desktop_config::is_claude_safe_model_id)
 }
 
 pub(crate) fn suggested_claude_desktop_routes(
     provider: &Provider,
+) -> Option<std::collections::HashMap<String, crate::provider::ClaudeDesktopModelRoute>> {
+    let defaults = crate::claude_desktop_config::default_proxy_routes();
+    suggested_claude_desktop_routes_with_defaults(provider, &defaults)
+}
+
+fn suggested_claude_desktop_routes_with_defaults(
+    provider: &Provider,
+    defaults: &[crate::claude_desktop_config::ClaudeDesktopDefaultRoute],
 ) -> Option<std::collections::HashMap<String, crate::provider::ClaudeDesktopModelRoute>> {
     let env = provider
         .settings_config
@@ -333,7 +430,7 @@ pub(crate) fn suggested_claude_desktop_routes(
             });
     }
 
-    for spec in crate::claude_desktop_config::DEFAULT_PROXY_ROUTES {
+    for spec in defaults {
         add_route(
             &mut routes,
             env,
@@ -343,9 +440,13 @@ pub(crate) fn suggested_claude_desktop_routes(
         );
     }
 
-    // 三个 default env_key 全空时用 ANTHROPIC_MODEL 派生兜底路由。
+    // 角色 env_key 全空时用 ANTHROPIC_MODEL 派生 Sonnet 兜底路由。
     if routes.is_empty() {
-        let primary_route = crate::claude_desktop_config::DEFAULT_PROXY_ROUTES[0].route_id;
+        let primary_route = defaults
+            .iter()
+            .find(|route| route.env_key == "ANTHROPIC_DEFAULT_SONNET_MODEL")
+            .or_else(|| defaults.first())?
+            .route_id;
         add_route(
             &mut routes,
             env,
@@ -356,223 +457,6 @@ pub(crate) fn suggested_claude_desktop_routes(
     }
 
     (!routes.is_empty()).then_some(routes)
-}
-
-#[allow(non_snake_case)]
-#[tauri::command]
-pub async fn queryProviderUsage(
-    app_handle: tauri::AppHandle,
-    state: State<'_, AppState>,
-    copilot_state: State<'_, CopilotAuthState>,
-    #[allow(non_snake_case)] providerId: String, // 使用 camelCase 匹配前端
-    app: String,
-) -> Result<crate::provider::UsageResult, String> {
-    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
-    // inner 可能以两种形式失败：
-    //   1) 返回 Ok(UsageResult { success: false, .. }) —— 业务失败（401、脚本报错等）
-    //   2) 返回 Err(String) —— RPC/DB/Copilot fetch_usage 等 transport 层失败
-    // 两种都要把"失败"写进 UsageCache 并刷新托盘，让 format_script_summary 的
-    // success 守卫生效、suffix 自然消失，避免旧 success 快照长期滞留。
-    // 同时保持原始 Err 返回给前端 React Query 的 onError 回调，不吞错误。
-    let inner =
-        query_provider_usage_inner(&state, &copilot_state, app_type.clone(), &providerId).await;
-    let snapshot = match &inner {
-        Ok(r) => r.clone(),
-        Err(err_msg) => crate::provider::UsageResult {
-            success: false,
-            data: None,
-            error: Some(err_msg.clone()),
-        },
-    };
-    let payload = serde_json::json!({
-        "kind": "script",
-        "appType": app_type.as_str(),
-        "providerId": &providerId,
-        "data": &snapshot,
-    });
-    if let Err(e) = app_handle.emit("usage-cache-updated", payload) {
-        log::error!("emit usage-cache-updated (script) 失败: {e}");
-    }
-    state.usage_cache.put_script(app_type, providerId, snapshot);
-    crate::tray::schedule_tray_refresh(&app_handle);
-    inner
-}
-
-async fn query_provider_usage_inner(
-    state: &AppState,
-    copilot_state: &CopilotAuthState,
-    app_type: AppType,
-    provider_id: &str,
-) -> Result<crate::provider::UsageResult, String> {
-    // 从数据库读取供应商信息，检查特殊模板类型
-    let providers = state
-        .db
-        .get_all_providers(app_type.as_str())
-        .map_err(|e| format!("Failed to get providers: {e}"))?;
-    let provider = providers.get(provider_id);
-    let usage_script = provider
-        .and_then(|p| p.meta.as_ref())
-        .and_then(|m| m.usage_script.as_ref());
-    let template_type = usage_script
-        .and_then(|s| s.template_type.as_deref())
-        .unwrap_or("");
-
-    // ── GitHub Copilot 专用路径 ──
-    if template_type == TEMPLATE_TYPE_GITHUB_COPILOT {
-        let copilot_account_id = provider
-            .and_then(|p| p.meta.as_ref())
-            .and_then(|m| m.managed_account_id_for(TEMPLATE_TYPE_GITHUB_COPILOT));
-
-        let auth_manager = copilot_state.0.read().await;
-        let usage = match copilot_account_id.as_deref() {
-            Some(account_id) => auth_manager
-                .fetch_usage_for_account(account_id)
-                .await
-                .map_err(|e| format!("Failed to fetch Copilot usage: {e}"))?,
-            None => auth_manager
-                .fetch_usage()
-                .await
-                .map_err(|e| format!("Failed to fetch Copilot usage: {e}"))?,
-        };
-        let premium = &usage.quota_snapshots.premium_interactions;
-        let used = premium.entitlement - premium.remaining;
-
-        return Ok(crate::provider::UsageResult {
-            success: true,
-            data: Some(vec![crate::provider::UsageData {
-                plan_name: Some(usage.copilot_plan),
-                remaining: Some(premium.remaining as f64),
-                total: Some(premium.entitlement as f64),
-                used: Some(used as f64),
-                unit: Some(COPILOT_UNIT_PREMIUM.to_string()),
-                is_valid: Some(true),
-                invalid_message: None,
-                extra: Some(format!("Reset: {}", usage.quota_reset_date)),
-            }]),
-            error: None,
-        });
-    }
-
-    // ── Coding Plan 专用路径 ──
-    if template_type == TEMPLATE_TYPE_TOKEN_PLAN {
-        // 从供应商配置中提取 API Key 和 Base URL
-        let settings_config = provider
-            .map(|p| &p.settings_config)
-            .cloned()
-            .unwrap_or_default();
-        let env = settings_config.get("env");
-        let base_url = env
-            .and_then(|e| e.get("ANTHROPIC_BASE_URL"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let api_key = env
-            .and_then(|e| {
-                e.get("ANTHROPIC_AUTH_TOKEN")
-                    .or_else(|| e.get("ANTHROPIC_API_KEY"))
-            })
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-
-        let quota = crate::services::coding_plan::get_coding_plan_quota(base_url, api_key)
-            .await
-            .map_err(|e| format!("Failed to query coding plan: {e}"))?;
-
-        // 将 SubscriptionQuota 转换为 UsageResult
-        if !quota.success {
-            return Ok(crate::provider::UsageResult {
-                success: false,
-                data: None,
-                error: quota.error,
-            });
-        }
-
-        let data: Vec<crate::provider::UsageData> = quota
-            .tiers
-            .iter()
-            .map(|tier| {
-                let total = 100.0;
-                let used = tier.utilization;
-                let remaining = total - used;
-                crate::provider::UsageData {
-                    plan_name: Some(tier.name.clone()),
-                    remaining: Some(remaining),
-                    total: Some(total),
-                    used: Some(used),
-                    unit: Some("%".to_string()),
-                    is_valid: Some(true),
-                    invalid_message: None,
-                    extra: tier.resets_at.clone(),
-                }
-            })
-            .collect();
-
-        return Ok(crate::provider::UsageResult {
-            success: true,
-            data: if data.is_empty() { None } else { Some(data) },
-            error: None,
-        });
-    }
-
-    // ── 官方余额查询路径 ──
-    if template_type == TEMPLATE_TYPE_BALANCE {
-        let settings_config = provider
-            .map(|p| &p.settings_config)
-            .cloned()
-            .unwrap_or_default();
-        let env = settings_config.get("env");
-        let base_url = env
-            .and_then(|e| e.get("ANTHROPIC_BASE_URL"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let api_key = env
-            .and_then(|e| {
-                e.get("ANTHROPIC_AUTH_TOKEN")
-                    .or_else(|| e.get("ANTHROPIC_API_KEY"))
-            })
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-
-        return crate::services::balance::get_balance(base_url, api_key)
-            .await
-            .map_err(|e| format!("Failed to query balance: {e}"));
-    }
-
-    // ── 通用 JS 脚本路径 ──
-    ProviderService::query_usage(state, app_type, provider_id)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[allow(non_snake_case)]
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-pub async fn testUsageScript(
-    state: State<'_, AppState>,
-    #[allow(non_snake_case)] providerId: String,
-    app: String,
-    #[allow(non_snake_case)] scriptCode: String,
-    timeout: Option<u64>,
-    #[allow(non_snake_case)] apiKey: Option<String>,
-    #[allow(non_snake_case)] baseUrl: Option<String>,
-    #[allow(non_snake_case)] accessToken: Option<String>,
-    #[allow(non_snake_case)] userId: Option<String>,
-    #[allow(non_snake_case)] templateType: Option<String>,
-) -> Result<crate::provider::UsageResult, String> {
-    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
-    ProviderService::test_usage_script(
-        state.inner(),
-        app_type,
-        &providerId,
-        &scriptCode,
-        timeout.unwrap_or(10),
-        apiKey.as_deref(),
-        baseUrl.as_deref(),
-        accessToken.as_deref(),
-        userId.as_deref(),
-        templateType.as_deref(),
-    )
-    .await
-    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -745,7 +629,10 @@ pub fn get_opencode_live_provider_ids() -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod import_claude_desktop_tests {
-    use super::suggested_claude_desktop_routes;
+    use super::{
+        claude_provider_models_are_claude_safe_with_defaults, suggested_claude_desktop_routes,
+        suggested_claude_desktop_routes_with_defaults,
+    };
     use crate::provider::{Provider, ProviderMeta};
     use serde_json::json;
 
@@ -775,7 +662,7 @@ mod import_claude_desktop_tests {
         );
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         let r = routes
-            .get("claude-sonnet-4-6")
+            .get("claude-sonnet-5-5")
             .expect("sonnet route present");
         assert_eq!(r.model, "claude-sonnet-4-5-20250929");
         assert!(
@@ -784,6 +671,63 @@ mod import_claude_desktop_tests {
         );
         assert_eq!(r.label_override, None);
         assert_eq!(r.supports_1m, Some(true));
+    }
+
+    #[test]
+    fn supported_desktop_imports_the_explicit_fable_role() {
+        let p = make_provider(
+            json!({
+                "ANTHROPIC_DEFAULT_FABLE_MODEL": "upstream-fable[1M]",
+            }),
+            None,
+        );
+        let defaults = [crate::claude_desktop_config::ClaudeDesktopDefaultRoute {
+            route_id: "claude-fable-5-1",
+            env_key: "ANTHROPIC_DEFAULT_FABLE_MODEL",
+            supports_1m: true,
+        }];
+
+        let routes = suggested_claude_desktop_routes_with_defaults(&p, &defaults)
+            .expect("Fable route built");
+        let route = routes.get("claude-fable-5-1").expect("Fable route present");
+        assert_eq!(route.model, "upstream-fable");
+        assert_eq!(route.supports_1m, Some(true));
+    }
+
+    #[test]
+    fn unsupported_desktop_does_not_import_the_fable_role() {
+        let p = make_provider(
+            json!({
+                "ANTHROPIC_DEFAULT_FABLE_MODEL": "upstream-fable",
+            }),
+            None,
+        );
+        let defaults = [crate::claude_desktop_config::ClaudeDesktopDefaultRoute {
+            route_id: "claude-sonnet-5-5",
+            env_key: "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            supports_1m: true,
+        }];
+
+        assert!(suggested_claude_desktop_routes_with_defaults(&p, &defaults).is_none());
+    }
+
+    #[test]
+    fn supported_desktop_routes_non_claude_fable_through_the_proxy() {
+        let p = make_provider(
+            json!({
+                "ANTHROPIC_DEFAULT_FABLE_MODEL": "upstream-fable",
+            }),
+            None,
+        );
+        let defaults = [crate::claude_desktop_config::ClaudeDesktopDefaultRoute {
+            route_id: "claude-fable-5-1",
+            env_key: "ANTHROPIC_DEFAULT_FABLE_MODEL",
+            supports_1m: true,
+        }];
+
+        assert!(!claude_provider_models_are_claude_safe_with_defaults(
+            &p, &defaults
+        ));
     }
 
     #[test]
@@ -796,7 +740,7 @@ mod import_claude_desktop_tests {
         );
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         let r = routes
-            .get("claude-sonnet-4-6")
+            .get("claude-sonnet-5-5")
             .expect("sonnet route present");
         assert_eq!(r.model, "kimi-k2");
         assert_eq!(r.label_override.as_deref(), Some("kimi-k2"));
@@ -815,7 +759,7 @@ mod import_claude_desktop_tests {
         );
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         let r = routes
-            .get("claude-sonnet-4-6")
+            .get("claude-sonnet-5-5")
             .expect("sonnet route present");
         assert_eq!(r.model, "kimi-k2");
         assert_eq!(r.label_override.as_deref(), Some("Kimi K2"));
@@ -832,7 +776,7 @@ mod import_claude_desktop_tests {
         );
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         let r = routes
-            .get("claude-sonnet-4-6")
+            .get("claude-sonnet-5-5")
             .expect("sonnet route present");
         assert_eq!(r.model, "gpt-5-codex");
         assert_eq!(r.label_override.as_deref(), Some("gpt-5-codex"));
@@ -849,7 +793,7 @@ mod import_claude_desktop_tests {
         );
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         let r = routes
-            .get("claude-sonnet-4-6")
+            .get("claude-sonnet-5-5")
             .expect("sonnet route present");
         assert_eq!(r.model, "gpt-5-codex");
         assert_eq!(r.label_override.as_deref(), Some("gpt-5-codex"));
@@ -869,7 +813,7 @@ mod import_claude_desktop_tests {
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         assert_eq!(routes.len(), 1, "three aliases → one merged route");
         let r = routes
-            .get("claude-sonnet-4-6")
+            .get("claude-sonnet-5-5")
             .expect("merged route present");
         assert_eq!(r.model, "MiniMax-M2");
         assert_eq!(r.label_override.as_deref(), Some("MiniMax-M2"));
@@ -889,7 +833,7 @@ mod import_claude_desktop_tests {
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         assert_eq!(routes.len(), 1);
         let r = routes
-            .get("claude-sonnet-4-6")
+            .get("claude-sonnet-5-5")
             .expect("merged route present");
         assert_eq!(r.supports_1m, Some(true));
     }
@@ -906,12 +850,12 @@ mod import_claude_desktop_tests {
         );
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         assert_eq!(routes.len(), 3);
-        assert_eq!(routes.get("claude-sonnet-4-6").unwrap().model, "GLM-4.6");
-        assert_eq!(routes.get("claude-opus-4-7").unwrap().model, "GLM-4-Air");
+        assert_eq!(routes.get("claude-sonnet-5-5").unwrap().model, "GLM-4.6");
+        assert_eq!(routes.get("claude-opus-5-5").unwrap().model, "GLM-4-Air");
         assert_eq!(routes.get("claude-haiku-4-5").unwrap().model, "GLM-4-Flash");
         assert_eq!(
             routes
-                .get("claude-sonnet-4-6")
+                .get("claude-sonnet-5-5")
                 .unwrap()
                 .label_override
                 .as_deref(),
@@ -931,7 +875,7 @@ mod import_claude_desktop_tests {
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
         assert_eq!(routes.len(), 1);
         let r = routes
-            .get("claude-sonnet-4-6")
+            .get("claude-sonnet-5-5")
             .expect("fallback route present");
         assert_eq!(r.model, "kimi-k2");
         assert_eq!(r.label_override.as_deref(), Some("kimi-k2"));
@@ -946,11 +890,11 @@ mod import_claude_desktop_tests {
             None,
         );
         let routes = suggested_claude_desktop_routes(&p).expect("routes built");
-        assert!(routes.contains_key("claude-sonnet-4-6"));
+        assert!(routes.contains_key("claude-sonnet-5-5"));
         assert!(!routes.contains_key("claude-claude-sonnet-4-5-20250929"));
         assert_eq!(
             routes
-                .get("claude-sonnet-4-6")
+                .get("claude-sonnet-5-5")
                 .expect("route")
                 .label_override,
             None

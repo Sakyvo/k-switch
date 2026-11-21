@@ -11,7 +11,8 @@
     --popover: 0 0% 100%;
     --popover-foreground: 240 10% 3.9%;
 
-    --primary: 210 100% 56%;
+    /* 125 Kaiserreich: 主色改 gray-950 黑(#1C1C1E), URL 蓝(text-blue 独立类)不受影响 */
+    --primary: 240 6% 11%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 240 4.8% 95.9%;
@@ -27,7 +28,7 @@
 
     --border: 240 5.9% 90%;
     --input: 240 5.9% 90%;
-    --ring: 210 100% 56%;
+    --ring: 240 6% 11%;
 
     --radius: 0.5rem;
   }
@@ -40,8 +41,9 @@
     --popover: 240 5% 16%;
     --popover-foreground: 0 0% 98%;
 
-    --primary: 210 100% 54%;
-    --primary-foreground: 0 0% 100%;
+    /* 125 Kaiserreich dark: 黑白反转 —— 主按钮白底黑字,红不变 */
+    --primary: 0 0% 98%;
+    --primary-foreground: 240 6% 11%;
 
     --secondary: 240 5% 18%;
     --secondary-foreground: 0 0% 98%;
@@ -56,7 +58,7 @@
 
     --border: 240 5% 24%;
     --input: 240 5% 24%;
-    --ring: 210 100% 54%;
+    --ring: 0 0% 98%;
   }
 }
 
@@ -149,6 +151,34 @@ html.dark {
   display: none;
 }
 
+/*
+ * 常显细滚动条。必须留在 @layer 之外：全局 `::-webkit-scrollbar` 是
+ * unlayered 规则，层级优先于 layer，放进去会被 display:none 盖掉。
+ */
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border)) transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+  height: 8px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--border));
+  border-radius: 9999px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--muted-foreground) / 0.6);
+}
+
 *:focus-visible {
   @apply outline-2 outline-blue-500 outline-offset-2;
 }
@@ -190,4 +220,33 @@ html.dark {
 input[type="password"]::-ms-reveal,
 input[type="password"]::-ms-clear {
   display: none;
+}
+
+/* 124: 页面切换动画全局门控 —— html.animations-off 时所有进场/过渡即时呈现。
+   例外:色彩过渡(transition-colors)保留 hover 反馈;加载指示(animate-spin/pulse)永远播放。 */
+html.animations-off *,
+html.animations-off *::before,
+html.animations-off *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+
+/* 显式豁免 1: 色彩淡入保留( hover 等 transition-colors 场景) */
+html.animations-off .transition-colors,
+html.animations-off .transition-colors * {
+  transition-duration: var(--tw-duration, 150ms) !important;
+  transition-delay: 0s !important;
+}
+
+/* 显式豁免 2: 加载指示永远播放 */
+html.animations-off .animate-spin {
+  animation-duration: 1s !important;
+  animation-delay: 0s !important;
+}
+
+html.animations-off .animate-pulse {
+  animation-duration: 2s !important;
+  animation-delay: 0s !important;
 }

@@ -10,6 +10,7 @@ const directorySchema = z
 export const settingsSchema = z.object({
   // 设备级 UI 设置
   showInTray: z.boolean(),
+  trayMenuOnLeftClick: z.boolean().optional(),
   minimizeToTrayOnClose: z.boolean(),
   enableClaudePluginIntegration: z.boolean().optional(),
   skipClaudeOnboarding: z.boolean().optional(),
@@ -32,7 +33,13 @@ export const settingsSchema = z.object({
 
   // Skill 同步设置
   skillSyncMethod: z.enum(["auto", "symlink", "copy"]).optional(),
-  skillStorageLocation: z.enum(["cc_switch", "unified"]).optional(),
+
+  // 终端设置
+  preferredTerminal: z.string().optional(),
+  customTerminalExe: z.string().optional(),
+  customTerminalProtocol: z
+    .enum(["cmd", "powershell", "windowsTerminal"])
+    .optional(),
 
   // WebDAV v2 同步设置（通过专用命令保存，schema 仅用于读取）
   webdavSync: z

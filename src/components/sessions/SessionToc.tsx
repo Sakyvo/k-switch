@@ -1,4 +1,5 @@
 import { List, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import {
 
 interface TocItem {
   index: number;
-  preview: string;
+  preview: ReactNode;
   ts?: number;
 }
 
@@ -39,14 +40,14 @@ export function SessionTocSidebar({
         </div>
       </div>
       <ScrollArea className="h-[calc(100%-40px)]">
-        <div className="p-2 space-y-0.5">
+        <div className="p-2 divide-y divide-border/60">
           {items.map((item, tocIndex) => (
             <button
               key={item.index}
               type="button"
               onClick={() => onItemClick(item.index)}
               className={cn(
-                "w-full text-left px-2 py-1.5 rounded text-xs transition-colors",
+                "w-full text-left px-2 py-2 rounded text-xs transition-colors",
                 "hover:bg-muted/80 text-muted-foreground hover:text-foreground",
                 "flex items-start gap-2",
               )}
@@ -100,22 +101,26 @@ export function SessionTocDialog({
             <List className="size-4 text-primary" />
             {t("sessionManager.tocTitle")}
           </DialogTitle>
-          <DialogClose
-            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1.5 hover:bg-muted transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
-            aria-label={t("common.close")}
-          >
-            <X className="size-4 text-muted-foreground" />
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute right-3 top-1/2 -translate-y-1/2 h-7 w-7"
+              aria-label={t("common.close")}
+            >
+              <X className="w-4 h-4" />
+            </Button>
           </DialogClose>
         </DialogHeader>
-        <div className="overflow-y-auto max-h-[calc(70vh-80px)]">
-          <div className="p-3 pb-4 space-y-1">
+        <div className="overflow-y-auto max-h-[calc(70vh-80px)] scrollbar-thin">
+          <div className="p-3 pb-4 divide-y divide-border/60">
             {items.map((item, tocIndex) => (
               <button
                 key={item.index}
                 type="button"
                 onClick={() => onItemClick(item.index)}
                 className={cn(
-                  "w-full text-left px-3 py-2.5 rounded-lg text-sm transition-all",
+                  "w-full text-left px-3 py-2 rounded-lg text-sm transition-all",
                   "hover:bg-primary/10 text-foreground",
                   "flex items-start gap-3",
                   "focus:outline-none focus:ring-2 focus:ring-primary focus:ring-inset",

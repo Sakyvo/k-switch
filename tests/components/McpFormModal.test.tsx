@@ -16,6 +16,11 @@ const upsertMock = vi.hoisted(() => {
   fn.mockResolvedValue(undefined);
   return fn;
 });
+const toggleInstanceMock = vi.hoisted(() => {
+  const fn = vi.fn();
+  fn.mockResolvedValue(undefined);
+  return fn;
+});
 
 vi.mock("sonner", () => ({
   toast: {
@@ -136,14 +141,34 @@ vi.mock("@/hooks/useMcp", async () => {
     useUpsertMcpServer: () => ({
       mutateAsync: (...args: unknown[]) => upsertMock(...args),
     }),
+    useToggleMcpInstance: () => ({
+      mutateAsync: (...args: unknown[]) => toggleInstanceMock(...args),
+    }),
   };
 });
+
+vi.mock("@/components/ConfirmDialog", () => ({
+  ConfirmDialog: ({ isOpen, title, message, onConfirm, onCancel }: any) =>
+    isOpen ? (
+      <div data-testid="confirm-dialog">
+        <p>{title}</p>
+        <p>{message}</p>
+        <button type="button" onClick={onConfirm}>
+          confirm-dialog-ok
+        </button>
+        <button type="button" onClick={onCancel}>
+          confirm-dialog-cancel
+        </button>
+      </div>
+    ) : null,
+}));
 
 describe("McpFormModal", () => {
   beforeEach(() => {
     toastErrorMock.mockClear();
     toastSuccessMock.mockClear();
     upsertMock.mockClear();
+    toggleInstanceMock.mockClear();
   });
 
   const renderForm = (
@@ -435,6 +460,7 @@ type = "stdio"
       opencode: false,
       openclaw: false,
       hermes: false,
+      pi: false,
     });
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(toastErrorMock).not.toHaveBeenCalled();
@@ -460,5 +486,222 @@ type = "stdio"
 
     const addButton = screen.getByText("common.add") as HTMLButtonElement;
     expect(addButton.disabled).toBe(false);
+  });
+
+  describe("官方示例一键导入（095）", () => {
+    const tavilyExample = JSON.stringify(
+      {
+        mcpServers: {
+          "tavily-remote-mcp": {
+            command:
+              "npx -y mcp-remote https://mcp.tavily.com/mcp/?tavilyApiKey=<your-api-key>",
+            env: {},
+          },
+        },
+      },
+      null,
+      2,
+    );
+
+    const twoServers = JSON.stringify({
+      mcpServers: {
+        tavily: { command: "npx -y tavily-mcp" },
+        context7: { command: "npx", args: ["-y", "@upstash/context7-mcp"] },
+      },
+    });
+
+    it("粘贴 mcpServers 官方示例：自动解包标题、拆分命令，可直接保存", async () => {
+      const { onSave } = renderForm();
+
+      fireEvent.change(
+        screen.getByPlaceholderText("mcp.form.jsonPlaceholder"),
+        { target: { value: tavilyExample } },
+      );
+
+      const idInput = screen.getByPlaceholderText(
+        "mcp.form.titlePlaceholder",
+      ) as HTMLInputElement;
+      expect(idInput.value).toBe("tavily-remote-mcp");
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+      expect(screen.queryByText(/mcp\.error\./)).toBeNull();
+
+      fireEvent.click(screen.getByText("common.add"));
+
+      await waitFor(() => expect(upsertMock).toHaveBeenCalledTimes(1));
+      const [entry] = upsertMock.mock.calls.at(-1) ?? [];
+      expect(entry.id).toBe("tavily-remote-mcp");
+      expect(entry.server).toEqual({
+        command: "npx",
+        args: [
+          "-y",
+          "mcp-remote",
+          "https://mcp.tavily.com/mcp/?tavilyApiKey=<your-api-key>",
+        ],
+        env: {},
+      });
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(toastErrorMock).not.toHaveBeenCalled();
+    });
+
+    it("多服务器粘贴：弹确认，确认后全部导入并按表单勾选应用启用", async () => {
+      const { onSave } = renderForm();
+
+      // 取消勾选 gemini：导入应沿用表单当前勾选
+      fireEvent.click(screen.getByLabelText("mcp.unifiedPanel.apps.gemini"));
+
+      fireEvent.change(
+        screen.getByPlaceholderText("mcp.form.jsonPlaceholder"),
+        { target: { value: twoServers } },
+      );
+
+      expect(
+        screen.getByText('mcp.smartImport.detected:{"count":2}'),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText("confirm-dialog-ok"));
+
+      await waitFor(() => expect(upsertMock).toHaveBeenCalledTimes(2));
+      const ids = upsertMock.mock.calls.map(([entry]) => entry.id);
+      expect(ids).toEqual(["tavily", "context7"]);
+      for (const [entry] of upsertMock.mock.calls) {
+        expect(entry.apps.claude).toBe(true);
+        expect(entry.apps.codex).toBe(true);
+        expect(entry.apps.gemini).toBe(false);
+      }
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+      expect(String(toastSuccessMock.mock.calls.at(-1)?.[0])).toContain(
+        "importSuccess",
+      );
+      expect(toastErrorMock).not.toHaveBeenCalled();
+    });
+
+    it("取消多服务器导入：配置回退为粘贴前内容且不建档", async () => {
+      renderForm();
+      const textarea = screen.getByPlaceholderText(
+        "mcp.form.jsonPlaceholder",
+      ) as HTMLTextAreaElement;
+
+      fireEvent.change(textarea, { target: { value: '{"command":"uvx"}' } });
+      fireEvent.change(textarea, { target: { value: twoServers } });
+
+      fireEvent.click(screen.getByText("confirm-dialog-cancel"));
+
+      expect(textarea.value).toBe('{"command":"uvx"}');
+      expect(upsertMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+    });
+
+    it("编辑模式粘贴多服务器：提示仅支持单个，不弹确认", () => {
+      renderForm({
+        editingId: "existing",
+        initialData: {
+          id: "existing",
+          name: "Existing",
+          server: { type: "stdio", command: "old" },
+        } as never,
+      });
+
+      fireEvent.change(
+        screen.getByPlaceholderText("mcp.form.jsonPlaceholder"),
+        { target: { value: twoServers } },
+      );
+
+      expect(screen.queryByTestId("confirm-dialog")).toBeNull();
+      expect(
+        screen.getByText("mcp.smartImport.editSingleOnly"),
+      ).toBeInTheDocument();
+    });
+
+    it("空 mcpServers：提示无可导入内容", () => {
+      renderForm();
+      fireEvent.change(
+        screen.getByPlaceholderText("mcp.form.jsonPlaceholder"),
+        { target: { value: '{"mcpServers": {}}' } },
+      );
+      expect(screen.getByText("mcp.smartImport.empty")).toBeInTheDocument();
+    });
+
+    it("多服务器含缺少 command/url 的条目：确认后一个都不导入", async () => {
+      renderForm();
+      const mixed = JSON.stringify({
+        mcpServers: {
+          good: { command: "npx -y good" },
+          broken: { env: { A: "1" } },
+        },
+      });
+      fireEvent.change(
+        screen.getByPlaceholderText("mcp.form.jsonPlaceholder"),
+        { target: { value: mixed } },
+      );
+      fireEvent.click(screen.getByText("confirm-dialog-ok"));
+
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalled());
+      expect(String(toastErrorMock.mock.calls.at(-1)?.[0])).toContain(
+        "invalidSpec",
+      );
+      expect(upsertMock).not.toHaveBeenCalled();
+    });
+
+    it("仅含 url 的远程配置可直接保存为 http", async () => {
+      const { onSave } = renderForm();
+      fireEvent.change(
+        screen.getByPlaceholderText("mcp.form.jsonPlaceholder"),
+        {
+          target: {
+            value: '{"url": "https://mcp.tavily.com/mcp/?tavilyApiKey=K"}',
+          },
+        },
+      );
+      fireEvent.change(
+        screen.getByPlaceholderText("mcp.form.titlePlaceholder"),
+        { target: { value: "tavily-http" } },
+      );
+
+      fireEvent.click(screen.getByText("common.add"));
+
+      await waitFor(() => expect(upsertMock).toHaveBeenCalledTimes(1));
+      const [entry] = upsertMock.mock.calls.at(-1) ?? [];
+      expect(entry.server).toEqual({
+        type: "http",
+        url: "https://mcp.tavily.com/mcp/?tavilyApiKey=K",
+      });
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("编辑磁盘行保存：被取消勾选的既有实例随保存移除（097）", async () => {
+      const initialData = {
+        id: "ctx",
+        name: "ctx",
+        server: { command: "npx", args: ["x"] },
+        apps: {
+          claude: true,
+          codex: true,
+          gemini: false,
+          opencode: false,
+          openclaw: false,
+          hermes: false,
+          pi: false,
+        },
+      };
+      const { onSave } = renderForm({
+        editingId: "ctx",
+        initialData: initialData as never,
+        previousInstanceApps: ["claude", "codex"],
+      });
+
+      // 取消勾选 codex，保留 claude
+      fireEvent.click(screen.getByLabelText("mcp.unifiedPanel.apps.codex"));
+
+      fireEvent.click(screen.getByText("common.save"));
+
+      await waitFor(() => expect(upsertMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(toggleInstanceMock).toHaveBeenCalledTimes(1));
+      expect(toggleInstanceMock.mock.calls[0][0]).toMatchObject({
+        app: "codex",
+        name: "ctx",
+        enabled: false,
+      });
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
   });
 });

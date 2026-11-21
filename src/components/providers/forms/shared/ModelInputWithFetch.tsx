@@ -1,14 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { ModelSelectDialog } from "@/components/common/ModelSelectDialog";
 import { ChevronDown, Download, Loader2 } from "lucide-react";
 import type { FetchedModel } from "@/lib/api/model-fetch";
 
@@ -19,7 +13,7 @@ interface ModelInputWithFetchProps {
   placeholder?: string;
   fetchedModels: FetchedModel[];
   isLoading: boolean;
-  /** 传入时显示获取按钮；不传时只在有数据后显示下拉 */
+  /** 传入时显示获取按钮;无模型数据时点击会先拉取再开弹窗 */
   onFetch?: () => void;
 }
 
@@ -33,114 +27,59 @@ export function ModelInputWithFetch({
   onFetch,
 }: ModelInputWithFetchProps) {
   const { t } = useTranslation();
+  const [dialogOpen, setDialogOpen] = useState(false);
 
-  // 有模型数据: Input + DropdownMenu
-  if (fetchedModels.length > 0) {
-    const grouped: Record<string, FetchedModel[]> = {};
-    for (const model of fetchedModels) {
-      const vendor = model.ownedBy || "Other";
-      if (!grouped[vendor]) grouped[vendor] = [];
-      grouped[vendor].push(model);
+  // 098: 获取模型列表 → 统一弹窗(单选,选中即回填并关闭)
+  const openDialog = () => {
+    setDialogOpen(true);
+    if (fetchedModels.length === 0 && onFetch && !isLoading) {
+      onFetch();
     }
-    const vendors = Object.keys(grouped).sort();
+  };
 
-    return (
-      <div className="flex gap-1">
-        <Input
-          id={id}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          autoComplete="off"
-          className="flex-1"
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon" className="shrink-0">
-              <ChevronDown className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            className="max-h-64 overflow-y-auto z-[200]"
-          >
-            {vendors.map((vendor, vi) => (
-              <div key={vendor}>
-                {vi > 0 && <DropdownMenuSeparator />}
-                <DropdownMenuLabel>{vendor}</DropdownMenuLabel>
-                {grouped[vendor].map((model) => (
-                  <DropdownMenuItem
-                    key={model.id}
-                    onSelect={() => onChange(model.id)}
-                  >
-                    {model.id}
-                  </DropdownMenuItem>
-                ))}
-              </div>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    );
-  }
+  const openOrFetchButton = onFetch || fetchedModels.length > 0;
 
-  // 加载中: Input + Spinner
-  if (isLoading) {
-    return (
-      <div className="flex gap-1">
-        <Input
-          id={id}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          autoComplete="off"
-          className="flex-1"
-        />
+  return (
+    <div className="flex gap-1">
+      <Input
+        id={id}
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoComplete="off"
+        className="flex-1"
+      />
+      {isLoading ? (
         <Button variant="outline" size="icon" className="shrink-0" disabled>
           <Loader2 className="h-4 w-4 animate-spin" />
         </Button>
-      </div>
-    );
-  }
-
-  // 有 onFetch: Input + 获取按钮
-  if (onFetch) {
-    return (
-      <div className="flex gap-1">
-        <Input
-          id={id}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          autoComplete="off"
-          className="flex-1"
-        />
+      ) : openOrFetchButton ? (
         <Button
           variant="outline"
           size="icon"
           className="shrink-0"
           type="button"
-          onClick={onFetch}
+          onClick={openDialog}
           title={t("providerForm.fetchModels")}
         >
-          <Download className="h-4 w-4" />
+          {fetchedModels.length > 0 ? (
+            <ChevronDown className="h-4 w-4" />
+          ) : (
+            <Download className="h-4 w-4" />
+          )}
         </Button>
-      </div>
-    );
-  }
-
-  // 无 onFetch: 纯 Input
-  return (
-    <Input
-      id={id}
-      type="text"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      autoComplete="off"
-    />
+      ) : null}
+      <ModelSelectDialog
+        open={dialogOpen}
+        mode="single"
+        models={fetchedModels.map((m) => m.id)}
+        loading={isLoading}
+        onOpenChange={setDialogOpen}
+        onSelect={(ids) => {
+          if (ids[0] !== undefined) onChange(ids[0]);
+        }}
+      />
+    </div>
   );
 }

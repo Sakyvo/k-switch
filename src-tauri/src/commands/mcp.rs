@@ -194,6 +194,19 @@ pub async fn toggle_mcp_app(
     McpService::toggle_app(&state, &server_id, app_ty, enabled).map_err(|e| e.to_string())
 }
 
+/// ADR-0013：磁盘直行启停——按「应用 + 磁盘条目名」操作，变体定义由前端行携带
+#[tauri::command]
+pub async fn toggle_mcp_instance(
+    state: State<'_, AppState>,
+    app: String,
+    name: String,
+    enabled: bool,
+    spec: serde_json::Value,
+) -> Result<(), String> {
+    let app_ty = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    McpService::toggle_instance(&state, &app_ty, &name, enabled, &spec).map_err(|e| e.to_string())
+}
+
 /// 从所有应用导入 MCP 服务器（复用已有的导入逻辑）
 #[tauri::command]
 pub async fn import_mcp_from_apps(state: State<'_, AppState>) -> Result<usize, String> {
@@ -204,4 +217,63 @@ pub async fn import_mcp_from_apps(state: State<'_, AppState>) -> Result<usize, S
     total += McpService::import_from_opencode(&state).unwrap_or(0);
     total += McpService::import_from_hermes(&state).unwrap_or(0);
     Ok(total)
+}
+
+// ========== 磁盘发现 ==========
+
+static MCP_DISCOVERY_WATCHERS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<u64, crate::discovery::McpDiscoveryWatcher>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+static NEXT_MCP_WATCH_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+const MCP_DISCOVERY_CHANGED_EVENT: &str = "mcp-discovery-changed";
+
+/// 读取磁盘上的 MCP 变体（名称与内容都一致的实例已聚合）
+#[tauri::command]
+pub fn discover_mcp_variants() -> Result<Vec<crate::discovery::McpVariant>, String> {
+    let discovered = crate::discovery::discover_mcp().map_err(|error| error.to_string())?;
+    Ok(crate::discovery::aggregate_mcp(discovered))
+}
+
+/// 开始监听 MCP 磁盘变化；仅在 MCP 页面可见期间存活
+#[tauri::command]
+pub async fn watch_mcp_discovery(app: tauri::AppHandle) -> Result<u64, String> {
+    let watcher_app = app.clone();
+    let watcher = crate::discovery::McpDiscoveryWatcher::watch(move || {
+        if let Err(error) = tauri::Emitter::emit(&watcher_app, MCP_DISCOVERY_CHANGED_EVENT, ()) {
+            log::warn!("Failed to emit mcp discovery change event: {error}");
+        }
+    })
+    .map_err(|error| error.to_string())?;
+
+    let watch_id = NEXT_MCP_WATCH_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    MCP_DISCOVERY_WATCHERS
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(watch_id, watcher);
+    Ok(watch_id)
+}
+
+/// 停止监听
+#[tauri::command]
+pub async fn unwatch_mcp_discovery(watch_id: u64) -> Result<(), String> {
+    let watcher = MCP_DISCOVERY_WATCHERS
+        .lock()
+        .map_err(|error| error.to_string())?
+        .remove(&watch_id);
+    drop(watcher);
+    Ok(())
+}
+
+/// 彻底删除一个 MCP 变体：移除它在所有应用配置中的该服务器条目
+#[tauri::command]
+pub fn delete_mcp_variant_everywhere(
+    app_state: tauri::State<'_, crate::AppState>,
+    name: String,
+    content_hash: String,
+    expected: Vec<(crate::app_config::AppType, std::path::PathBuf)>,
+) -> Result<crate::disk_deletion::DeletionReport, String> {
+    crate::disk_deletion::delete_mcp_variant(&app_state.db, &name, &content_hash, &expected)
+        .map_err(|error| error.to_string())
 }

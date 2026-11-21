@@ -23,7 +23,7 @@ impl Database {
     ) -> Result<IndexMap<String, Provider>, AppError> {
         let conn = lock_conn!(self.conn);
         let mut stmt = conn.prepare(
-            "SELECT id, name, settings_config, website_url, category, created_at, sort_index, notes, icon, icon_color, meta, in_failover_queue
+            "SELECT id, name, settings_config, website_url, category, created_at, sort_index, notes, meta, common_config_profile_id, provider_common_config_profile_id, in_failover_queue
              FROM providers WHERE app_type = ?1
              ORDER BY COALESCE(sort_index, 999999), created_at ASC, id ASC"
         ).map_err(|e| AppError::Database(e.to_string()))?;
@@ -38,14 +38,16 @@ impl Database {
                 let created_at: Option<i64> = row.get(5)?;
                 let sort_index: Option<usize> = row.get(6)?;
                 let notes: Option<String> = row.get(7)?;
-                let icon: Option<String> = row.get(8)?;
-                let icon_color: Option<String> = row.get(9)?;
-                let meta_str: String = row.get(10)?;
+                let meta_str: String = row.get(8)?;
+                let common_config_profile_id: Option<String> = row.get(9)?;
+                let provider_common_config_profile_id: Option<String> = row.get(10)?;
                 let in_failover_queue: bool = row.get(11)?;
 
                 let settings_config =
                     serde_json::from_str(&settings_config_str).unwrap_or(serde_json::Value::Null);
-                let meta: ProviderMeta = serde_json::from_str(&meta_str).unwrap_or_default();
+                let mut meta: ProviderMeta = serde_json::from_str(&meta_str).unwrap_or_default();
+                meta.common_config_profile_id = common_config_profile_id;
+                meta.provider_common_config_profile_id = provider_common_config_profile_id;
 
                 Ok((
                     id,
@@ -59,8 +61,6 @@ impl Database {
                         sort_index,
                         notes,
                         meta: Some(meta),
-                        icon,
-                        icon_color,
                         in_failover_queue,
                     },
                 ))
@@ -134,7 +134,7 @@ impl Database {
     ) -> Result<Option<Provider>, AppError> {
         let conn = lock_conn!(self.conn);
         let result = conn.query_row(
-            "SELECT name, settings_config, website_url, category, created_at, sort_index, notes, icon, icon_color, meta, in_failover_queue
+            "SELECT name, settings_config, website_url, category, created_at, sort_index, notes, meta, common_config_profile_id, provider_common_config_profile_id, in_failover_queue
              FROM providers WHERE id = ?1 AND app_type = ?2",
             params![id, app_type],
             |row| {
@@ -145,13 +145,15 @@ impl Database {
                 let created_at: Option<i64> = row.get(4)?;
                 let sort_index: Option<usize> = row.get(5)?;
                 let notes: Option<String> = row.get(6)?;
-                let icon: Option<String> = row.get(7)?;
-                let icon_color: Option<String> = row.get(8)?;
-                let meta_str: String = row.get(9)?;
+                let meta_str: String = row.get(7)?;
+                let common_config_profile_id: Option<String> = row.get(8)?;
+                let provider_common_config_profile_id: Option<String> = row.get(9)?;
                 let in_failover_queue: bool = row.get(10)?;
 
                 let settings_config = serde_json::from_str(&settings_config_str).unwrap_or(serde_json::Value::Null);
-                let meta: ProviderMeta = serde_json::from_str(&meta_str).unwrap_or_default();
+                let mut meta: ProviderMeta = serde_json::from_str(&meta_str).unwrap_or_default();
+                meta.common_config_profile_id = common_config_profile_id;
+                meta.provider_common_config_profile_id = provider_common_config_profile_id;
 
                 Ok(Provider {
                     id: id.to_string(),
@@ -163,8 +165,6 @@ impl Database {
                     sort_index,
                     notes,
                     meta: Some(meta),
-                    icon,
-                    icon_color,
                     in_failover_queue,
                 })
             },
@@ -182,9 +182,21 @@ impl Database {
         let tx = conn
             .transaction()
             .map_err(|e| AppError::Database(e.to_string()))?;
+        Self::save_provider_on_tx(&tx, app_type, provider)?;
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
 
+    /// 在指定的 transaction/savepoint 上写一个 provider。不自行 commit，调用方控制提交与回滚。
+    pub(crate) fn save_provider_on_tx(
+        tx: &rusqlite::Transaction<'_>,
+        app_type: &str,
+        provider: &Provider,
+    ) -> Result<(), AppError> {
         let mut meta_clone = provider.meta.clone().unwrap_or_default();
         let endpoints = std::mem::take(&mut meta_clone.custom_endpoints);
+        let common_config_profile_id = meta_clone.common_config_profile_id.take();
+        let provider_common_config_profile_id = meta_clone.provider_common_config_profile_id.take();
 
         let existing: Option<(bool, bool)> = tx
             .query_row(
@@ -208,9 +220,9 @@ impl Database {
                     created_at = ?5,
                     sort_index = ?6,
                     notes = ?7,
-                    icon = ?8,
-                    icon_color = ?9,
-                    meta = ?10,
+                    meta = ?8,
+                    common_config_profile_id = ?9,
+                    provider_common_config_profile_id = ?10,
                     is_current = ?11,
                     in_failover_queue = ?12
                 WHERE id = ?13 AND app_type = ?14",
@@ -224,11 +236,11 @@ impl Database {
                     provider.created_at,
                     provider.sort_index,
                     provider.notes,
-                    provider.icon,
-                    provider.icon_color,
                     serde_json::to_string(&meta_clone).map_err(|e| AppError::Database(format!(
                         "Failed to serialize meta: {e}"
                     )))?,
+                    common_config_profile_id,
+                    provider_common_config_profile_id,
                     is_current,
                     in_failover_queue,
                     provider.id,
@@ -240,23 +252,26 @@ impl Database {
             tx.execute(
                 "INSERT INTO providers (
                     id, app_type, name, settings_config, website_url, category,
-                    created_at, sort_index, notes, icon, icon_color, meta, is_current, in_failover_queue
+                    created_at, sort_index, notes, meta,
+                    common_config_profile_id, provider_common_config_profile_id, is_current, in_failover_queue
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     provider.id,
                     app_type,
                     provider.name,
-                    serde_json::to_string(&provider.settings_config)
-                        .map_err(|e| AppError::Database(format!("Failed to serialize settings_config: {e}")))?,
+                    serde_json::to_string(&provider.settings_config).map_err(|e| {
+                        AppError::Database(format!("Failed to serialize settings_config: {e}"))
+                    })?,
                     provider.website_url,
                     provider.category,
                     provider.created_at,
                     provider.sort_index,
                     provider.notes,
-                    provider.icon,
-                    provider.icon_color,
-                    serde_json::to_string(&meta_clone)
-                        .map_err(|e| AppError::Database(format!("Failed to serialize meta: {e}")))?,
+                    serde_json::to_string(&meta_clone).map_err(|e| AppError::Database(format!(
+                        "Failed to serialize meta: {e}"
+                    )))?,
+                    common_config_profile_id,
+                    provider_common_config_profile_id,
                     is_current,
                     in_failover_queue,
                 ],
@@ -273,7 +288,6 @@ impl Database {
             }
         }
 
-        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
         Ok(())
     }
 
@@ -496,8 +510,6 @@ impl Database {
             sort_index,
             notes,
             meta: Some(meta),
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         }))
     }
@@ -630,8 +642,6 @@ impl Database {
                 Some(seed.website_url.to_string()),
             );
             provider.category = Some("official".to_string());
-            provider.icon = Some(seed.icon.to_string());
-            provider.icon_color = Some(seed.icon_color.to_string());
             provider.sort_index = Some(next_sort_index);
             provider.created_at = Some(now_ms);
 
@@ -696,8 +706,6 @@ impl Database {
             Some(seed.website_url.to_string()),
         );
         provider.category = Some("official".to_string());
-        provider.icon = Some(seed.icon.to_string());
-        provider.icon_color = Some(seed.icon_color.to_string());
         provider.sort_index = Some(next_sort_index);
         provider.created_at = Some(now_ms);
 
@@ -731,8 +739,6 @@ mod ensure_official_seed_tests {
         assert_eq!(provider.id, CLAUDE_DESKTOP_OFFICIAL_PROVIDER_ID);
         assert_eq!(provider.name, "Claude Desktop Official");
         assert_eq!(provider.category.as_deref(), Some("official"));
-        assert_eq!(provider.icon.as_deref(), Some("anthropic"));
-        assert_eq!(provider.icon_color.as_deref(), Some("#D4915D"));
     }
 
     #[test]

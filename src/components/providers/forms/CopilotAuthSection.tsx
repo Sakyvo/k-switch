@@ -21,6 +21,7 @@ import {
   Plus,
   X,
   User,
+  AlertTriangle,
 } from "lucide-react";
 import { useCopilotAuth } from "./hooks/useCopilotAuth";
 import { copyText } from "@/lib/clipboard";
@@ -163,11 +164,8 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
       </div>
 
       {migrationError && (
-        <p className="text-sm text-amber-600 dark:text-amber-400">
-          {t("copilot.migrationFailed", {
-            error: migrationError,
-            defaultValue: `旧认证数据迁移失败：${migrationError}`,
-          })}
+        <p className="text-sm text-kaiser-600 dark:text-kaiser-400">
+          {t("copilot.migrationFailed")}
         </p>
       )}
 
@@ -223,6 +221,15 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
                 <div className="flex items-center gap-2">
                   {renderAvatar(account)}
                   <span className="text-sm font-medium">{account.login}</span>
+                  {account.needs_relogin && (
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-kaiser-500 text-kaiser-700 dark:text-kaiser-300"
+                    >
+                      <AlertTriangle className="h-3 w-3" aria-hidden />
+                      {t("copilot.reloginRequired")}
+                    </Badge>
+                  )}
                   {defaultAccountId === account.id && (
                     <Badge variant="secondary" className="text-xs">
                       {t("copilot.defaultAccount", "默认")}

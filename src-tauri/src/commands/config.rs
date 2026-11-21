@@ -1,6 +1,13 @@
 #![allow(non_snake_case)]
 
-use tauri::{AppHandle, State};
+use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+};
+
+use once_cell::sync::Lazy;
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -176,6 +183,39 @@ pub async fn open_config_folder(handle: AppHandle, app: String) -> Result<bool, 
     Ok(true)
 }
 
+/// 选择一个终端可执行文件，返回其路径。用于 Windows 自定义终端设置。
+#[tauri::command]
+pub async fn pick_executable_file(
+    app: AppHandle,
+    #[allow(non_snake_case)] defaultPath: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::FilePath;
+
+    let initial = defaultPath
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty());
+
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut builder = app.dialog().file();
+        if let Some(path) = initial {
+            builder = builder.set_directory(path);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            builder = builder.add_filter("可执行文件", &["exe", "bat", "cmd"]);
+        }
+        builder.blocking_pick_file()
+    })
+    .await
+    .map_err(|e| format!("弹出文件选择器失败: {e}"))?;
+
+    match result {
+        Some(FilePath::Path(path)) => Ok(Some(path.to_string_lossy().to_string())),
+        Some(_) => Ok(None),
+        None => Ok(None),
+    }
+}
+
 #[tauri::command]
 pub async fn pick_directory(
     app: AppHandle,
@@ -227,6 +267,54 @@ pub async fn open_app_config_folder(handle: AppHandle) -> Result<bool, String> {
         .map_err(|e| format!("打开文件夹失败: {e}"))?;
 
     Ok(true)
+}
+
+/// 打开任意一条配置目录路径（配置目录行中“当前显示”的路径）。
+///
+/// - 缺失目录会先创建再打开。
+/// - 只读取传入路径，不持久化任何设置，也不改写覆盖值。
+/// - 打开失败时返回错误，调用方只需提示错误，不改动路径状态。
+///
+/// 这个命令与 `open_config_folder(app)` 的区别：后者解析应用实际配置目录，
+/// 而本命令打开行里显示的字符串——包括用户还没保存的草稿路径。草稿不会被
+/// 落盘。
+/// 106：检查本地路径是否存在（用于配置目录页只显示存在的 harness）
+#[tauri::command]
+pub async fn directory_exists(path: String) -> Result<bool, String> {
+    if path.trim().is_empty() {
+        return Ok(false);
+    }
+    Ok(tokio::fs::metadata(&path)
+        .await
+        .map(|m| m.is_dir())
+        .unwrap_or(false))
+}
+
+#[tauri::command]
+pub async fn open_directory_path(handle: AppHandle, path: String) -> Result<bool, String> {
+    let dir = ensure_dir_for_open(&path)?;
+
+    handle
+        .opener()
+        .open_path(dir.to_string_lossy().to_string(), None::<String>)
+        .map_err(|e| format!("打开文件夹失败: {e}"))?;
+
+    Ok(true)
+}
+
+/// 为“打开文件夹”准备目录：空路径报错，缺失目录先创建。
+/// 返回规范化后的路径，供 opener 使用。
+fn ensure_dir_for_open(path: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("配置目录路径为空".to_string());
+    }
+    let dir = std::path::PathBuf::from(trimmed);
+
+    if !dir.exists() {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败: {e}"))?;
+    }
+    Ok(dir)
 }
 
 #[tauri::command]
@@ -352,24 +440,204 @@ pub async fn set_common_config_snippet(
     Ok(())
 }
 
+// ========== 分层配置命令 ==========
+
+/// 合成有效配置并返回每个条目的来源层。
+///
+/// `common` 省略表示使用 `default`：由后端直接读取磁盘实时视图。
+#[tauri::command]
+pub async fn compose_provider_layered_config(
+    app: String,
+    routing: serde_json::Value,
+    common: Option<serde_json::Value>,
+) -> Result<crate::layered_config::LayeredConfig, String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    let common = match common {
+        Some(value) => value,
+        None => {
+            crate::layered_config::read_live_common_config(&app_type).map_err(|e| e.to_string())?
+        }
+    };
+    Ok(crate::layered_config::compose_layered_config(
+        &routing, &common, None,
+    ))
+}
+
+/// 渲染该应用将写入 Harness 的全部有效配置文件（规范化原生文本，凭据已脱敏并调色）
+///
+/// Codex 的凭据不进入预览：auth.json 仅由 CodexAuthSection 供编辑。
+#[tauri::command]
+pub async fn effective_files(
+    app: String,
+    routing: serde_json::Value,
+    common: Option<serde_json::Value>,
+) -> Result<Vec<crate::layered_config::EffectiveFile>, String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    let common = match common {
+        Some(value) => value,
+        None => {
+            crate::layered_config::read_live_common_config(&app_type).map_err(|e| e.to_string())?
+        }
+    };
+    Ok(crate::layered_config::effective_files(
+        &app_type, &routing, &common, None,
+    ))
+}
+
+/// 读取 `default` 通用配置（磁盘实时视图，已剥离路由字段）
+#[tauri::command]
+pub async fn read_default_common_config(app: String) -> Result<serde_json::Value, String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    crate::layered_config::read_live_common_config(&app_type).map_err(|e| e.to_string())
+}
+
+/// 保存 `default` 通用配置：只原子改写磁盘上的通用部分
+#[tauri::command]
+pub async fn save_default_common_config(
+    app: String,
+    common: serde_json::Value,
+) -> Result<(), String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    crate::layered_config::save_live_common_config(&app_type, &common).map_err(|e| e.to_string())
+}
+
+/// 把一份完整配置文本拆成路由与通用两段
+#[tauri::command]
+pub async fn split_provider_config_text(
+    app: String,
+    text: String,
+) -> Result<crate::layered_config::SplitConfigText, String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    crate::layered_config::split_config_text(&app_type, &text).map_err(|e| e.to_string())
+}
+
+/// 把两段文本合回一份完整配置文本
+#[tauri::command]
+pub async fn merge_provider_config_text(
+    app: String,
+    #[allow(non_snake_case)] routingText: String,
+    #[allow(non_snake_case)] commonText: String,
+) -> Result<String, String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    crate::layered_config::merge_config_text(&app_type, &routingText, &commonText)
+        .map_err(|e| e.to_string())
+}
+
+// ---------- 实时监听 ----------
+
+static NEXT_LIVE_WATCH_ID: AtomicU64 = AtomicU64::new(1);
+static LIVE_CONFIG_WATCHERS: Lazy<Mutex<HashMap<u64, crate::layered_config::LiveConfigWatcher>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+const LIVE_CONFIG_CHANGED_EVENT: &str = "live-config-changed";
+
+/// 开始监听某 Harness 的实际配置；外部改动时发射 `live-config-changed` 事件
+#[tauri::command]
+pub async fn watch_live_config(handle: AppHandle, app: String) -> Result<u64, String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    let event_app = app_type.as_str().to_string();
+    let watcher_handle = handle.clone();
+    let watcher = crate::layered_config::LiveConfigWatcher::watch(app_type.clone(), move || {
+        if let Err(error) = watcher_handle.emit(LIVE_CONFIG_CHANGED_EVENT, event_app.clone()) {
+            log::warn!("Failed to emit live config change event: {error}");
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    let watch_id = NEXT_LIVE_WATCH_ID.fetch_add(1, Ordering::Relaxed);
+    LIVE_CONFIG_WATCHERS
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(watch_id, watcher);
+    Ok(watch_id)
+}
+
+/// 停止监听
+#[tauri::command]
+pub async fn unwatch_live_config(watch_id: u64) -> Result<(), String> {
+    let watcher = LIVE_CONFIG_WATCHERS
+        .lock()
+        .map_err(|e| e.to_string())?
+        .remove(&watch_id);
+    drop(watcher);
+    Ok(())
+}
+
+/// 列出全部通用配置档案；`default` 的内容取自磁盘实时视图
+#[tauri::command]
+pub fn list_common_config_profiles_live(
+    state: State<'_, AppState>,
+    app: String,
+    kind: Option<String>,
+) -> Result<Vec<crate::provider::CommonConfigProfile>, String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    crate::common_config_templates::list_profiles_with_live_default_by_kind(
+        &state.db,
+        &app_type,
+        kind.as_deref(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// 明确把一个档案应用到磁盘
+#[tauri::command]
+pub fn apply_common_config_profile(
+    state: State<'_, AppState>,
+    app: String,
+    #[allow(non_snake_case)] profileId: String,
+) -> Result<(), String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    crate::common_config_templates::apply_profile_to_disk_transactional(
+        &state.db, &app_type, &profileId,
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// 分级校验一段通用配置：返回必须拒绝的错误与可忽略的警告。
+/// 警告只给路径，不含任何配置值。
+#[tauri::command]
+pub fn classify_common_config_content(
+    app: String,
+    content: String,
+) -> Result<crate::common_config_validation::ValidationOutcome, String> {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    crate::common_config_validation::classify_common_config(&app_type, &content)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::validate_common_config_snippet;
+    use super::ensure_dir_for_open;
 
     #[test]
-    fn validate_common_config_snippet_accepts_comment_only_codex_snippet() {
-        validate_common_config_snippet("codex", "# comment only\n")
-            .expect("comment-only codex snippet should be valid");
+    fn ensure_dir_for_open_rejects_empty_path() {
+        let err = ensure_dir_for_open("   ").unwrap_err();
+        assert!(err.contains("路径为空"), "unexpected: {err}");
     }
 
     #[test]
-    fn validate_common_config_snippet_rejects_invalid_codex_snippet() {
-        let err = validate_common_config_snippet("codex", "[broken")
-            .expect_err("invalid codex snippet should be rejected");
-        assert!(
-            err.contains("TOML") || err.contains("toml") || err.contains("格式"),
-            "expected TOML validation error, got {err}"
-        );
+    fn ensure_dir_for_open_creates_missing_directory() {
+        let base = std::env::temp_dir().join(format!("cc_switch_open_dir_{}", std::process::id()));
+        let target = base.join("nested").join("deep");
+        let path_str = target.to_string_lossy().to_string();
+
+        let resolved = ensure_dir_for_open(&path_str).expect("should create");
+        assert!(resolved.exists(), "directory should exist after ensure");
+        assert!(resolved.is_dir(), "should be a directory");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ensure_dir_for_open_preserves_existing_directory() {
+        let base =
+            std::env::temp_dir().join(format!("cc_switch_open_existing_{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+
+        let resolved = ensure_dir_for_open(&base.to_string_lossy()).expect("should pass");
+        assert!(resolved.exists());
+        assert!(resolved.is_dir());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
 

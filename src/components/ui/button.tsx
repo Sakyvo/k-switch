@@ -8,9 +8,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        // 主按钮：蓝底白字（对应旧版 primary）
-        default:
-          "bg-blue-500 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700",
+        // 主按钮：primary（亮色黑底白字 / 暗色白底黑字，135 收口）
+        default: "bg-primary text-primary-foreground hover:bg-primary/90",
         // 危险按钮：红底白字（对应旧版 danger）
         destructive:
           "bg-red-500 text-white hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-700",
@@ -23,8 +22,8 @@ const buttonVariants = cva(
         // 幽灵按钮（对应旧版 ghost）
         ghost:
           "text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-100 dark:hover:bg-gray-800",
-        // MCP 专属按钮：祖母绿
-        mcp: "bg-emerald-500 text-white hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-700",
+        // MCP 专属按钮：跟随 primary（135 控件状态绿收口）
+        mcp: "bg-primary text-primary-foreground hover:bg-primary/90",
         // 链接按钮
         link: "text-blue-500 underline-offset-4 hover:underline dark:text-blue-400",
       },

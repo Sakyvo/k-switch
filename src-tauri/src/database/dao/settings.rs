@@ -6,6 +6,9 @@ use crate::database::{lock_conn, Database};
 use crate::error::AppError;
 use rusqlite::params;
 
+pub(crate) const CODEX_DEFAULT_MODEL_SETTING_KEY: &str = "codex_default_model_v1";
+pub(crate) const DEFAULT_CODEX_MODEL: &str = "gpt-6-astra";
+
 impl Database {
     const LEGACY_COMMON_CONFIG_MIGRATED_KEY: &'static str = "common_config_legacy_migrated_v1";
 
@@ -48,12 +51,60 @@ impl Database {
     /// 设置值
     pub fn set_setting(&self, key: &str, value: &str) -> Result<(), AppError> {
         let conn = lock_conn!(self.conn);
+        Self::set_setting_on_conn(&conn, key, value)
+    }
+
+    pub(crate) fn set_setting_on_conn(
+        conn: &rusqlite::Connection,
+        key: &str,
+        value: &str,
+    ) -> Result<(), AppError> {
         conn.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
             params![key, value],
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
         Ok(())
+    }
+
+    pub fn remove_setting(&self, key: &str) -> Result<(), AppError> {
+        let conn = lock_conn!(self.conn);
+        conn.execute("DELETE FROM settings WHERE key = ?1", params![key])
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn get_codex_default_model(&self) -> Result<String, AppError> {
+        Ok(self
+            .get_setting(CODEX_DEFAULT_MODEL_SETTING_KEY)?
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| DEFAULT_CODEX_MODEL.to_string()))
+    }
+
+    pub fn get_codex_default_model_setting(&self) -> Result<Option<String>, AppError> {
+        self.get_setting(CODEX_DEFAULT_MODEL_SETTING_KEY)
+    }
+
+    pub fn set_codex_default_model(&self, model: &str) -> Result<String, AppError> {
+        let model = model.trim();
+        if model.is_empty() {
+            return Err(AppError::InvalidInput(
+                "Codex default model cannot be empty".to_string(),
+            ));
+        }
+        self.set_setting(CODEX_DEFAULT_MODEL_SETTING_KEY, model)?;
+        Ok(model.to_string())
+    }
+
+    pub fn restore_codex_default_model_setting(
+        &self,
+        previous: Option<&str>,
+    ) -> Result<(), AppError> {
+        match previous {
+            Some(value) => self.set_setting(CODEX_DEFAULT_MODEL_SETTING_KEY, value),
+            None => self.remove_setting(CODEX_DEFAULT_MODEL_SETTING_KEY),
+        }
     }
 
     // --- 通用配置片段 (Common Config Snippet) ---
@@ -129,10 +180,17 @@ impl Database {
         } else {
             // 如果为 None 则删除
             let conn = lock_conn!(self.conn);
-            conn.execute("DELETE FROM settings WHERE key = ?1", params![key])
-                .map_err(|e| AppError::Database(e.to_string()))?;
-            Ok(())
+            Self::delete_setting_on_conn(&conn, &key)
         }
+    }
+
+    pub(crate) fn delete_setting_on_conn(
+        conn: &rusqlite::Connection,
+        key: &str,
+    ) -> Result<(), AppError> {
+        conn.execute("DELETE FROM settings WHERE key = ?1", params![key])
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
     }
 
     // --- 全局出站代理 ---

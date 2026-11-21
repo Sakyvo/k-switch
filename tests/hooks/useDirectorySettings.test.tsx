@@ -3,10 +3,12 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useDirectorySettings } from "@/hooks/useDirectorySettings";
 import type { SettingsFormState } from "@/hooks/useSettingsForm";
 
-const getAppConfigDirOverrideMock = vi.hoisted(() => vi.fn());
+const getDataDirMock = vi.hoisted(() => vi.fn());
+const getDataDirFallbackReasonMock = vi.hoisted(() => vi.fn());
 const getConfigDirMock = vi.hoisted(() => vi.fn());
+const getPiConfigDirMock = vi.hoisted(() => vi.fn());
 const selectConfigDirectoryMock = vi.hoisted(() => vi.fn());
-const setAppConfigDirOverrideMock = vi.hoisted(() => vi.fn());
+const openDirectoryPathMock = vi.hoisted(() => vi.fn());
 const homeDirMock = vi.hoisted(() => vi.fn<() => Promise<string>>());
 const joinMock = vi.hoisted(() =>
   vi.fn(async (...segments: string[]) => segments.join("/")),
@@ -15,10 +17,12 @@ const toastErrorMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", () => ({
   settingsApi: {
-    getAppConfigDirOverride: getAppConfigDirOverrideMock,
+    getDataDir: getDataDirMock,
+    getDataDirFallbackReason: getDataDirFallbackReasonMock,
     getConfigDir: getConfigDirMock,
+    getPiConfigDir: getPiConfigDirMock,
     selectConfigDirectory: selectConfigDirectoryMock,
-    setAppConfigDirOverride: setAppConfigDirOverrideMock,
+    openDirectoryPath: openDirectoryPathMock,
   },
 }));
 
@@ -44,8 +48,11 @@ const createSettings = (
   overrides: Partial<SettingsFormState> = {},
 ): SettingsFormState => ({
   showInTray: true,
+  trayMenuOnLeftClick: true,
+  pageAnimations: true,
+  pageAnimationSpeed: 1,
+  piProfilesAutoUpdate: true,
   minimizeToTrayOnClose: true,
-  enableClaudePluginIntegration: false,
   claudeConfigDir: "/claude/custom",
   codexConfigDir: "/codex/custom",
   language: "zh",
@@ -63,7 +70,9 @@ describe("useDirectorySettings", () => {
       segments.join("/"),
     );
 
-    getAppConfigDirOverrideMock.mockResolvedValue(null);
+    getPiConfigDirMock.mockResolvedValue("/home/mock/.pi/agent");
+    getDataDirMock.mockResolvedValue(null);
+    getDataDirFallbackReasonMock.mockResolvedValue(null);
     getConfigDirMock.mockImplementation(async (app: string) => {
       if (app === "claude") return "/remote/claude";
       if (app === "codex") return "/remote/codex";
@@ -73,10 +82,50 @@ describe("useDirectorySettings", () => {
       return "/remote/hermes";
     });
     selectConfigDirectoryMock.mockReset();
+    openDirectoryPathMock.mockReset();
+    openDirectoryPathMock.mockResolvedValue(undefined);
   });
 
-  it("initializes directories using overrides and remote defaults", async () => {
-    getAppConfigDirOverrideMock.mockResolvedValue("  /override/app  ");
+  it("102: resolvedDirs.pi 来自 getPiConfigDir 且失败时为空", async () => {
+    const { result } = renderHook(() =>
+      useDirectorySettings({ settings: createSettings(), onUpdateSettings }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.resolvedDirs.pi).toBe("/home/mock/.pi/agent");
+
+    await act(async () => {
+      await result.current.openPiDirectory();
+    });
+    expect(openDirectoryPathMock).toHaveBeenCalledWith("/home/mock/.pi/agent");
+  });
+
+  it("102: getPiConfigDir 拒绝时 pi 为空且 openPiDirectory 报空路径", async () => {
+    getPiConfigDirMock.mockRejectedValue(new Error("boom"));
+    const { result } = renderHook(() =>
+      useDirectorySettings({ settings: createSettings(), onUpdateSettings }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.resolvedDirs.pi).toBe("");
+
+    await act(async () => {
+      await result.current.openPiDirectory();
+    });
+    expect(toastErrorMock).toHaveBeenCalled();
+    expect(openDirectoryPathMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the fallback home data directory when no program-relative dir is reported", async () => {
+    const { result } = renderHook(() =>
+      useDirectorySettings({ settings: createSettings(), onUpdateSettings }),
+    );
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.resolvedDirs.appConfig).toBe("/home/mock/.k-switch");
+  });
+
+  it("resolves a program-relative data directory", async () => {
+    getDataDirMock.mockResolvedValue("  K:/apps/k-switch/data  ");
 
     const { result } = renderHook(() =>
       useDirectorySettings({ settings: createSettings(), onUpdateSettings }),
@@ -84,12 +133,12 @@ describe("useDirectorySettings", () => {
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(result.current.appConfigDir).toBe("/override/app");
     expect(result.current.resolvedDirs).toEqual({
-      appConfig: "/override/app",
+      appConfig: "K:/apps/k-switch/data",
       claude: "/remote/claude",
       codex: "/remote/codex",
       gemini: "/remote/gemini",
+      pi: "/home/mock/.pi/agent",
       opencode: "/remote/opencode",
       openclaw: "/remote/openclaw",
       hermes: "/remote/hermes",
@@ -165,9 +214,7 @@ describe("useDirectorySettings", () => {
     });
   });
 
-  it("updates app config directory via browseAppConfigDir", async () => {
-    selectConfigDirectoryMock.mockResolvedValue("  /new/app  ");
-
+  it("opens the data directory by its resolved value", async () => {
     const { result } = renderHook(() =>
       useDirectorySettings({
         settings: createSettings(),
@@ -177,12 +224,11 @@ describe("useDirectorySettings", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     await act(async () => {
-      await result.current.browseAppConfigDir();
+      await result.current.openAppConfigDir();
     });
 
-    expect(result.current.appConfigDir).toBe("/new/app");
-    expect(selectConfigDirectoryMock).toHaveBeenCalledWith(
-      "/home/mock/.cc-switch",
+    expect(openDirectoryPathMock).toHaveBeenCalledWith(
+      result.current.resolvedDirs.appConfig,
     );
   });
 
@@ -201,7 +247,6 @@ describe("useDirectorySettings", () => {
     await act(async () => {
       await result.current.resetDirectory("claude");
       await result.current.resetDirectory("codex");
-      await result.current.resetAppConfigDir();
     });
 
     expect(onUpdateSettings).toHaveBeenCalledWith({
@@ -212,7 +257,7 @@ describe("useDirectorySettings", () => {
     });
     expect(result.current.resolvedDirs.claude).toBe("/home/mock/.claude");
     expect(result.current.resolvedDirs.codex).toBe("/home/mock/.codex");
-    expect(result.current.resolvedDirs.appConfig).toBe("/home/mock/.cc-switch");
+    expect(result.current.resolvedDirs.appConfig).toBe("/home/mock/.k-switch");
   });
 
   it("updates openclaw directory when browsing succeeds", async () => {
@@ -259,5 +304,93 @@ describe("useDirectorySettings", () => {
     expect(result.current.resolvedDirs.gemini).toBe("/server/gemini");
     expect(result.current.resolvedDirs.opencode).toBe("/server/opencode");
     expect(result.current.resolvedDirs.openclaw).toBe("/server/openclaw");
+  });
+
+  // ===== 打开文件夹动作 =====
+  it("opens the displayed override path for a directory row", async () => {
+    // 用户覆盖值优先于 resolved 默认值。
+    const { result } = renderHook(() =>
+      useDirectorySettings({
+        settings: createSettings({ claudeConfigDir: "/claude/custom" }),
+        onUpdateSettings,
+      }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.openDirectory("claude");
+    });
+
+    expect(openDirectoryPathMock).toHaveBeenCalledWith("/claude/custom");
+  });
+
+  it("falls back to the resolved default path when no override is set", async () => {
+    // 无覆盖时打开 resolved 默认路径。
+    const { result } = renderHook(() =>
+      useDirectorySettings({
+        settings: createSettings({ codexConfigDir: undefined }),
+        onUpdateSettings,
+      }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.openDirectory("codex");
+    });
+
+    expect(openDirectoryPathMock).toHaveBeenCalledWith("/remote/codex");
+  });
+
+  it("does not persist an unsaved draft path when opening", async () => {
+    // 一个尚未保存的草稿路径：不会走进 onUpdateSettings。
+    const { result } = renderHook(() =>
+      useDirectorySettings({
+        settings: createSettings({ opencodeConfigDir: undefined }),
+        onUpdateSettings,
+      }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.openDirectory("opencode");
+    });
+
+    // 打开 opencode 的 resolved 默认值，且 onUpdateSettings 从未被调用。
+    expect(openDirectoryPathMock).toHaveBeenCalledWith("/remote/opencode");
+    expect(onUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it("reports an open failure without changing the path", async () => {
+    openDirectoryPathMock.mockRejectedValue(new Error("open failed"));
+    const { result } = renderHook(() =>
+      useDirectorySettings({
+        settings: createSettings({ geminiConfigDir: "/gemini/custom" }),
+        onUpdateSettings,
+      }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.openDirectory("gemini");
+    });
+
+    // 出错时仅提示，不改动路径。
+    expect(openDirectoryPathMock).toHaveBeenCalledWith("/gemini/custom");
+    expect(toastErrorMock).toHaveBeenCalled();
+    expect(onUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it("opens the app config directory by its displayed value", async () => {
+    const { result } = renderHook(() =>
+      useDirectorySettings({ settings: createSettings(), onUpdateSettings }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const appConfigDisplay = result.current.resolvedDirs.appConfig;
+
+    await act(async () => {
+      await result.current.openAppConfigDir();
+    });
+
+    expect(openDirectoryPathMock).toHaveBeenCalledWith(appConfigDisplay);
   });
 });

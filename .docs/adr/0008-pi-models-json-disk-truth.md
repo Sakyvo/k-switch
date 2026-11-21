@@ -25,6 +25,7 @@ Pi provider and model data is managed **disk-truth**: `models.json` is the sole 
 - **Database import at first run** (parity with the other seven apps): rejected — reproduces Pi Switch's not-reading-disk failure; subsequent saves overwrite external edits.
 - **Hybrid store** (disk holds enabled providers, the database holds disabled ones): rejected — restores a second source of truth and double-write edge cases for zero user need.
 - **Save-time merge or version-check rejection** (upstream v3.20.0's choice): superseded — the watcher plus disk-replacement keeps the UI continuously equal to disk, so there is no stale in-memory state to merge or reject at save time.
+- **Database-backed additive integration** (upstream v3.20.3's shape — pi providers live in its provider database with an enable toggle, `isInConfig` card highlighting, and models.json as a written-through projection): reviewed 2026-09-14 against upstream screenshots and reaffirmed as rejected — it reintroduces a second source of truth, the enable notion this ADR deletes, and a potential live-write path into pi's own configuration area. Only upstream's card/form interaction details are reference material for us; none of its pi data semantics carry over.
 
 ## Consequences
 

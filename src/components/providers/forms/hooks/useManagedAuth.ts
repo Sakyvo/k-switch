@@ -137,6 +137,8 @@ export function useManagedAuth(
         provider: authProvider,
         authenticated: false,
         default_account_id: null,
+        migration_error: null,
+        migration_origin: null,
         accounts: [],
       });
       await queryClient.invalidateQueries({ queryKey });
@@ -220,6 +222,7 @@ export function useManagedAuth(
     isAuthenticated: authStatus?.authenticated ?? false,
     defaultAccountId: authStatus?.default_account_id ?? null,
     migrationError: authStatus?.migration_error ?? null,
+    migrationOrigin: authStatus?.migration_origin ?? null,
     pollingState,
     deviceCode,
     error,

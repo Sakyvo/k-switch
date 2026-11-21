@@ -19,14 +19,15 @@ use tauri::Emitter;
 use tokio::sync::RwLock;
 
 /// 用于接管 Live 配置时的占位符（避免客户端提示缺少 key，同时不泄露真实 Token）
-const PROXY_TOKEN_PLACEHOLDER: &str = "PROXY_MANAGED";
+const PROXY_TOKEN_PLACEHOLDER: &str = "CC_SWITCH_LITE_PROXY_MANAGED";
+const LEGACY_PROXY_TOKEN_PLACEHOLDER: &str = "PROXY_MANAGED";
 
 /// 代理接管模式下需要从 Claude Live 配置中移除的"模型覆盖"字段。
 ///
 /// 原因：接管模式下 `*_MODEL` 必须由 CC Switch 写成稳定的 Claude 角色别名，
 /// 再由本地代理映射到当前供应商真实模型；`*_MODEL_NAME` 也需要同步接管，
 /// 否则 Claude Code 模型菜单会残留上一个供应商的显示名称。
-const CLAUDE_MODEL_OVERRIDE_ENV_KEYS: [&str; 9] = [
+const CLAUDE_MODEL_OVERRIDE_ENV_KEYS: [&str; 11] = [
     "ANTHROPIC_MODEL",
     "ANTHROPIC_REASONING_MODEL", // legacy: 已废弃，但旧配置可能残留
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
@@ -35,13 +36,16 @@ const CLAUDE_MODEL_OVERRIDE_ENV_KEYS: [&str; 9] = [
     "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME",
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME",
     // Legacy key (已废弃)：历史版本使用该字段区分 small/fast 模型
     "ANTHROPIC_SMALL_FAST_MODEL",
 ];
 
 const CLAUDE_TAKEOVER_HAIKU_MODEL: &str = "claude-haiku-4-5";
-const CLAUDE_TAKEOVER_SONNET_MODEL: &str = "claude-sonnet-4-6";
-const CLAUDE_TAKEOVER_OPUS_MODEL: &str = "claude-opus-4-7";
+const CLAUDE_TAKEOVER_SONNET_MODEL: &str = "claude-sonnet-5-5";
+const CLAUDE_TAKEOVER_OPUS_MODEL: &str = "claude-opus-5-5";
+const CLAUDE_TAKEOVER_FABLE_MODEL: &str = "claude-fable-5-1";
 // 写给 Claude Code 时沿用文档示例的大写形式；解析侧大小写不敏感。
 const CLAUDE_ONE_M_MARKER_FOR_CLIENT: &str = "[1M]";
 
@@ -137,8 +141,11 @@ impl ProxyService {
         let opus_model = Self::claude_env_string(env, "ANTHROPIC_DEFAULT_OPUS_MODEL")
             .or(default_model)
             .or(small_fast_model);
+        let fable_model = Self::claude_env_string(env, "ANTHROPIC_DEFAULT_FABLE_MODEL")
+            .or(opus_model)
+            .or(default_model);
 
-        let mut fields = Vec::with_capacity(6);
+        let mut fields = Vec::with_capacity(8);
         Self::push_claude_takeover_role_fields(
             &mut fields,
             env,
@@ -165,6 +172,15 @@ impl ProxyService {
             CLAUDE_TAKEOVER_OPUS_MODEL,
             true,
             opus_model,
+        );
+        Self::push_claude_takeover_role_fields(
+            &mut fields,
+            env,
+            "ANTHROPIC_DEFAULT_FABLE_MODEL",
+            "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME",
+            CLAUDE_TAKEOVER_FABLE_MODEL,
+            true,
+            fable_model,
         );
         fields
     }
@@ -220,6 +236,20 @@ impl ProxyService {
         &self,
         provider: &Provider,
     ) -> Result<(), String> {
+        let takeover_config = self
+            .db
+            .get_proxy_config_for_app("claude")
+            .await
+            .map_err(|e| format!("获取 claude 接管状态失败: {e}"))?;
+        if takeover_config.enabled
+            && self.takeover_ownership_for_app(&AppType::Claude).await? != TakeoverOwnership::Owned
+        {
+            self.clear_takeover_state_for_app("claude").await?;
+            return Err(
+                "Claude 的代理接管所有权已丢失，请先关闭外部代理并重新启用 Lite 接管".to_string(),
+            );
+        }
+
         let mut effective_settings = build_effective_settings_with_common_config(
             self.db.as_ref(),
             &AppType::Claude,
@@ -231,6 +261,52 @@ impl ProxyService {
         Self::apply_claude_takeover_fields(&mut effective_settings, &proxy_url);
         self.write_claude_live(&effective_settings)?;
         Ok(())
+    }
+
+    async fn sync_codex_live_from_provider_while_proxy_active(
+        &self,
+        provider: &Provider,
+    ) -> Result<(), String> {
+        let effective_settings = build_effective_settings_with_common_config(
+            self.db.as_ref(),
+            &AppType::Codex,
+            provider,
+        )
+        .map_err(|e| format!("构建 codex 有效配置失败: {e}"))?;
+        let target_config = effective_settings
+            .get("config")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Codex 供应商缺少 config 配置".to_string())?;
+        let target_doc = target_config
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|e| format!("解析 Codex 供应商配置失败: {e}"))?;
+        let target_model = target_doc
+            .get("model")
+            .and_then(|item| item.as_str())
+            .unwrap_or("");
+
+        let live_settings = self.read_codex_live()?;
+        let live_auth = live_settings
+            .get("auth")
+            .ok_or_else(|| "Codex Live 缺少 auth 配置".to_string())?;
+        let live_config = live_settings
+            .get("config")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Codex Live 缺少 config 配置".to_string())?;
+        let live_config =
+            crate::codex_config::update_codex_toml_field(live_config, "model", target_model)
+                .map_err(|e| format!("更新 Codex 接管模型失败: {e}"))?;
+        let mut projected_settings = effective_settings;
+        if let Some(object) = projected_settings.as_object_mut() {
+            object.insert("config".to_string(), Value::String(live_config.clone()));
+        }
+
+        crate::codex_config::write_codex_provider_live_with_model_catalog(
+            &projected_settings,
+            live_auth,
+            &live_config,
+        )
+        .map_err(|e| format!("写入 Codex 接管模型目录失败: {e}"))
     }
 
     /// 设置 AppHandle（在应用初始化时调用）
@@ -292,8 +368,25 @@ impl ProxyService {
 
     /// 启动代理服务器（带 Live 配置接管）
     pub async fn start_with_takeover(&self) -> Result<ProxyServerInfo, String> {
+        for app_type in [AppType::Claude, AppType::Codex, AppType::Gemini] {
+            if self.takeover_ownership_for_app(&app_type).await? == TakeoverOwnership::Foreign {
+                self.clear_takeover_state_for_app(app_type.as_str()).await?;
+                return Err(format!(
+                    "无法接管 {}：检测到其他本地代理配置，请先在对应 Harness 中停用或移除该代理后重试",
+                    app_type.as_str()
+                ));
+            }
+        }
+
+        // 必须先成功绑定，之后才允许备份、凭据同步或 Harness 写入。
+        let info = self.start().await?;
+
         // 1. 备份各应用的 Live 配置
-        self.backup_live_configs().await?;
+        if let Err(error) = self.backup_live_configs().await {
+            let _ = self.db.delete_all_live_backups().await;
+            let _ = self.stop().await;
+            return Err(error);
+        }
 
         // 2. 同步 Live 配置中的 Token 到数据库（确保代理能读到最新的 Token）
         if let Err(e) = self.sync_live_to_providers().await {
@@ -301,6 +394,7 @@ impl ProxyService {
             if let Err(clean_err) = self.db.delete_all_live_backups().await {
                 log::warn!("清理 Live 备份失败: {clean_err}");
             }
+            let _ = self.stop().await;
             return Err(e);
         }
 
@@ -310,6 +404,7 @@ impl ProxyService {
             if let Err(clean_err) = self.db.delete_all_live_backups().await {
                 log::warn!("清理 Live 备份失败: {clean_err}");
             }
+            let _ = self.stop().await;
             return Err(format!("设置接管状态失败: {e}"));
         }
 
@@ -326,27 +421,11 @@ impl ProxyService {
                     log::error!("恢复原始配置失败，将保留备份以便下次启动恢复: {restore_err}");
                 }
             }
+            let _ = self.stop().await;
             return Err(e);
         }
 
-        // 5. 启动代理服务器
-        match self.start().await {
-            Ok(info) => Ok(info),
-            Err(e) => {
-                // 启动失败，恢复原始配置
-                log::error!("代理启动失败，尝试恢复原始配置: {e}");
-                match self.restore_live_configs().await {
-                    Ok(()) => {
-                        let _ = self.db.set_live_takeover_active(false).await;
-                        let _ = self.db.delete_all_live_backups().await;
-                    }
-                    Err(restore_err) => {
-                        log::error!("恢复原始配置失败，将保留备份以便下次启动恢复: {restore_err}");
-                    }
-                }
-                Err(e)
-            }
-        }
+        Ok(info)
     }
 
     /// 获取各应用的接管状态（是否改写该应用的 Live 配置指向本地代理）
@@ -373,6 +452,9 @@ impl ProxyService {
         // OpenCode and OpenClaw don't support proxy features, always return false
         let opencode_enabled = false;
         let openclaw_enabled = false;
+        let claude_ownership = self.takeover_ownership_for_app(&AppType::Claude).await?;
+        let codex_ownership = self.takeover_ownership_for_app(&AppType::Codex).await?;
+        let gemini_ownership = self.takeover_ownership_for_app(&AppType::Gemini).await?;
 
         Ok(ProxyTakeoverStatus {
             claude: claude_enabled,
@@ -380,6 +462,9 @@ impl ProxyService {
             gemini: gemini_enabled,
             opencode: opencode_enabled,
             openclaw: openclaw_enabled,
+            claude_ownership,
+            codex_ownership,
+            gemini_ownership,
         })
     }
 
@@ -392,38 +477,54 @@ impl ProxyService {
         let app_type_str = app.as_str();
 
         if enabled {
-            // 1) 代理服务未运行则自动启动
-            if !self.is_running().await {
-                self.start().await?;
-            }
-
-            // 2) 已接管则直接返回（幂等）；但如果缺少备份或占位符残留，需要重建接管
+            let ownership = self.takeover_ownership_for_app(&app).await?;
             let current_config = self
                 .db
                 .get_proxy_config_for_app(app_type_str)
                 .await
                 .map_err(|e| format!("获取 {app_type_str} 配置失败: {e}"))?;
+            let has_backup = self
+                .db
+                .get_live_backup(app_type_str)
+                .await
+                .map_err(|e| format!("读取 {app_type_str} 备份失败: {e}"))?
+                .is_some();
 
-            if current_config.enabled {
-                let has_backup = match self.db.get_live_backup(app_type_str).await {
-                    Ok(v) => v.is_some(),
-                    Err(e) => {
-                        log::warn!("读取 {app_type_str} 备份失败（将继续重建接管）: {e}");
-                        false
-                    }
-                };
-                let live_taken_over = self.detect_takeover_in_live_config_for_app(&app);
+            if ownership == TakeoverOwnership::Foreign
+                || (current_config.enabled && ownership != TakeoverOwnership::Owned)
+            {
+                self.clear_takeover_state_for_app(app_type_str).await?;
+                return Err(format!(
+                    "无法接管 {app_type_str}：检测到其他本地代理配置，请先在对应 Harness 中停用或移除该代理后重试"
+                ));
+            }
 
-                // 必须 backup AND live 占位符同时存在才算真接管。
-                // 只看其一会出现「UI 显示已接管但 Live 已被恢复」或「Live 仍是占位符但备份丢失」
-                // 两种脏角落，下面的重建分支会把这些情况修复成一致状态。
-                if has_backup && live_taken_over {
-                    return Ok(());
+            if ownership == TakeoverOwnership::Owned {
+                if !has_backup {
+                    self.restore_live_config_for_app_with_fallback(&app).await?;
+                    self.clear_takeover_state_for_app(app_type_str).await?;
+                    return Err(format!(
+                        "{app_type_str} 的 Lite 接管备份缺失，已安全退出接管；请重试"
+                    ));
                 }
 
-                log::warn!(
-                    "{app_type_str} 标记为已接管，但 backup={has_backup} live_taken_over={live_taken_over}，正在重新接管并补齐备份"
-                );
+                if !self.is_running().await {
+                    self.start().await?;
+                }
+                if !current_config.enabled {
+                    let mut updated_config = current_config;
+                    updated_config.enabled = true;
+                    self.db
+                        .update_proxy_config_for_app(updated_config)
+                        .await
+                        .map_err(|e| format!("设置 {app_type_str} enabled 状态失败: {e}"))?;
+                }
+                return Ok(());
+            }
+
+            // 1) 代理服务未运行则自动启动
+            if !self.is_running().await {
+                self.start().await?;
             }
 
             // 3) 备份 Live 配置（严格：目标 app 不存在则报错）
@@ -504,7 +605,7 @@ impl ProxyService {
         //
         // 必须走 with_fallback 版本：备份 → SSOT → 清理占位符 的三层兜底。
         // 简版 restore_live_config_for_app 在备份缺失时会静默 Ok(())，
-        // 留下接管时写入的占位符（代理地址/PROXY_MANAGED token），客户端无法工作。
+        // 留下接管时写入的占位符（代理地址/Lite marker），客户端无法工作。
         self.restore_live_config_for_app_with_fallback(&app).await?;
 
         // 2) 删除该 app 的备份（避免长期存储敏感 Token）
@@ -596,7 +697,7 @@ impl ProxyService {
                                     .map(|s| (key, s.trim()))
                             })
                             .filter(|(_, token)| {
-                                !token.is_empty() && *token != PROXY_TOKEN_PLACEHOLDER
+                                !token.is_empty() && !Self::is_proxy_token_placeholder(token)
                             });
 
                             if let Some((token_key, token)) = token_pair {
@@ -682,7 +783,7 @@ impl ProxyService {
                             .and_then(|v| v.get("OPENAI_API_KEY"))
                             .and_then(|v| v.as_str())
                             .map(|s| s.trim())
-                            .filter(|s| !s.is_empty() && *s != PROXY_TOKEN_PLACEHOLDER)
+                            .filter(|s| !s.is_empty() && !Self::is_proxy_token_placeholder(s))
                         {
                             if let Some(auth_obj) = provider
                                 .settings_config
@@ -734,7 +835,7 @@ impl ProxyService {
                             .and_then(|v| v.get("GEMINI_API_KEY"))
                             .and_then(|v| v.as_str())
                             .map(|s| s.trim())
-                            .filter(|s| !s.is_empty() && *s != PROXY_TOKEN_PLACEHOLDER)
+                            .filter(|s| !s.is_empty() && !Self::is_proxy_token_placeholder(s))
                         {
                             if let Some(env_obj) = provider
                                 .settings_config
@@ -966,6 +1067,26 @@ impl ProxyService {
         Ok(())
     }
 
+    pub(crate) async fn clear_takeover_state_for_app(&self, app_type: &str) -> Result<(), String> {
+        self.db
+            .delete_live_backup(app_type)
+            .await
+            .map_err(|e| format!("删除 {app_type} Live 备份失败: {e}"))?;
+        let mut config = self
+            .db
+            .get_proxy_config_for_app(app_type)
+            .await
+            .map_err(|e| format!("获取 {app_type} 接管状态失败: {e}"))?;
+        if config.enabled {
+            config.enabled = false;
+            self.db
+                .update_proxy_config_for_app(config)
+                .await
+                .map_err(|e| format!("清除 {app_type} 接管状态失败: {e}"))?;
+        }
+        Ok(())
+    }
+
     /// 构造写入 Live 的代理地址（处理 0.0.0.0 / IPv6 等特殊情况）
     async fn build_proxy_urls(&self) -> Result<(String, String), String> {
         let config = self
@@ -974,6 +1095,10 @@ impl ProxyService {
             .await
             .map_err(|e| format!("获取代理配置失败: {e}"))?;
 
+        Ok(Self::proxy_urls_from_config(&config))
+    }
+
+    fn proxy_urls_from_config(config: &ProxyConfig) -> (String, String) {
         // listen_address 可能是 0.0.0.0（用于监听所有网卡），但客户端无法用 0.0.0.0 连接；
         // 因此写回到各应用配置时，优先使用本机回环地址。
         let connect_host = match config.listen_address.as_str() {
@@ -991,7 +1116,133 @@ impl ProxyService {
         let proxy_url = proxy_origin.clone();
         let proxy_codex_base_url = format!("{}/v1", proxy_origin.trim_end_matches('/'));
 
-        Ok((proxy_url, proxy_codex_base_url))
+        (proxy_url, proxy_codex_base_url)
+    }
+
+    pub(crate) async fn takeover_ownership_for_app(
+        &self,
+        app_type: &AppType,
+    ) -> Result<TakeoverOwnership, String> {
+        let (proxy_url, proxy_codex_base_url) = self.build_proxy_urls().await?;
+
+        Ok(self.takeover_ownership_for_app_with_urls(app_type, &proxy_url, &proxy_codex_base_url))
+    }
+
+    fn takeover_ownership_for_app_with_urls(
+        &self,
+        app_type: &AppType,
+        proxy_url: &str,
+        proxy_codex_base_url: &str,
+    ) -> TakeoverOwnership {
+        match app_type {
+            AppType::Claude => self
+                .read_claude_live()
+                .map(|config| {
+                    let env = config.get("env").and_then(Value::as_object);
+                    let markers = env
+                        .into_iter()
+                        .flat_map(|env| {
+                            [
+                                "ANTHROPIC_AUTH_TOKEN",
+                                "ANTHROPIC_API_KEY",
+                                "OPENROUTER_API_KEY",
+                                "OPENAI_API_KEY",
+                            ]
+                            .into_iter()
+                            .filter_map(|key| env.get(key).and_then(Value::as_str))
+                        })
+                        .collect::<Vec<_>>();
+                    let endpoint = env
+                        .and_then(|env| env.get("ANTHROPIC_BASE_URL"))
+                        .and_then(Value::as_str);
+                    Self::classify_takeover_fields(&markers, endpoint, proxy_url)
+                })
+                .unwrap_or(TakeoverOwnership::None),
+            AppType::Codex => self
+                .read_codex_live()
+                .map(|config| {
+                    let markers = config
+                        .get("auth")
+                        .and_then(Value::as_object)
+                        .and_then(|auth| auth.get("OPENAI_API_KEY"))
+                        .and_then(Value::as_str)
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    let endpoint = config
+                        .get("config")
+                        .and_then(Value::as_str)
+                        .and_then(Self::codex_active_base_url);
+                    Self::classify_takeover_fields(
+                        &markers,
+                        endpoint.as_deref(),
+                        proxy_codex_base_url,
+                    )
+                })
+                .unwrap_or(TakeoverOwnership::None),
+            AppType::Gemini => self
+                .read_gemini_live()
+                .map(|config| {
+                    let env = config.get("env").and_then(Value::as_object);
+                    let markers = env
+                        .and_then(|env| env.get("GEMINI_API_KEY"))
+                        .and_then(Value::as_str)
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    let endpoint = env
+                        .and_then(|env| env.get("GOOGLE_GEMINI_BASE_URL"))
+                        .and_then(Value::as_str);
+                    Self::classify_takeover_fields(&markers, endpoint, proxy_url)
+                })
+                .unwrap_or(TakeoverOwnership::None),
+            _ => TakeoverOwnership::None,
+        }
+    }
+
+    fn classify_takeover_fields(
+        markers: &[&str],
+        endpoint: Option<&str>,
+        expected_endpoint: &str,
+    ) -> TakeoverOwnership {
+        let has_lite_marker = !markers.is_empty()
+            && markers
+                .iter()
+                .all(|marker| *marker == PROXY_TOKEN_PLACEHOLDER);
+        if has_lite_marker && endpoint == Some(expected_endpoint) {
+            return TakeoverOwnership::Owned;
+        }
+
+        let has_proxy_marker = markers
+            .iter()
+            .any(|marker| Self::is_proxy_token_placeholder(marker));
+        if has_proxy_marker || endpoint.map(Self::is_local_proxy_url).unwrap_or(false) {
+            TakeoverOwnership::Foreign
+        } else {
+            TakeoverOwnership::None
+        }
+    }
+
+    fn is_proxy_token_placeholder(token: &str) -> bool {
+        token == PROXY_TOKEN_PLACEHOLDER
+            || token == LEGACY_PROXY_TOKEN_PLACEHOLDER
+            || token.contains("PROXY_MANAGED")
+    }
+
+    fn codex_active_base_url(config: &str) -> Option<String> {
+        let doc = config.parse::<toml_edit::DocumentMut>().ok()?;
+        let provider_url = doc
+            .get("model_provider")
+            .and_then(|item| item.as_str())
+            .and_then(|provider_id| {
+                doc.get("model_providers")
+                    .and_then(|item| item.as_table_like())
+                    .and_then(|providers| providers.get(provider_id))
+                    .and_then(|provider| provider.as_table_like())
+                    .and_then(|provider| provider.get("base_url"))
+                    .and_then(|item| item.as_str())
+            });
+        provider_url
+            .or_else(|| doc.get("base_url").and_then(|item| item.as_str()))
+            .map(str::to_string)
     }
 
     /// 接管各应用的 Live 配置（写入代理地址）
@@ -1157,6 +1408,14 @@ impl ProxyService {
     }
 
     async fn restore_live_config_for_app_inner(&self, app_type: &AppType) -> Result<(), String> {
+        if self.takeover_ownership_for_app(app_type).await? != TakeoverOwnership::Owned {
+            log::warn!(
+                "{} Live 配置已不归 Lite 接管，跳过备份恢复",
+                app_type.as_str()
+            );
+            return Ok(());
+        }
+
         match app_type {
             AppType::Claude => {
                 if let Ok(Some(backup)) = self.db.get_live_backup("claude").await {
@@ -1223,6 +1482,11 @@ impl ProxyService {
     ) -> Result<(), String> {
         let app_type_str = app_type.as_str();
 
+        if self.takeover_ownership_for_app(app_type).await? != TakeoverOwnership::Owned {
+            log::warn!("{app_type_str} Live 配置已不归 Lite 接管，跳过恢复");
+            return Ok(());
+        }
+
         // 1) 优先从 Live 备份恢复（这是"原始 Live"的唯一可靠来源）
         let backup = self
             .db
@@ -1276,21 +1540,9 @@ impl ProxyService {
     }
 
     pub fn detect_takeover_in_live_config_for_app(&self, app_type: &AppType) -> bool {
-        match app_type {
-            AppType::Claude => match self.read_claude_live() {
-                Ok(config) => Self::is_claude_live_taken_over(&config),
-                Err(_) => false,
-            },
-            AppType::Codex => match self.read_codex_live() {
-                Ok(config) => Self::is_codex_live_taken_over(&config),
-                Err(_) => false,
-            },
-            AppType::Gemini => match self.read_gemini_live() {
-                Ok(config) => Self::is_gemini_live_taken_over(&config),
-                Err(_) => false,
-            },
-            _ => false,
-        }
+        futures::executor::block_on(self.takeover_ownership_for_app(app_type))
+            .map(|ownership| ownership == TakeoverOwnership::Owned)
+            .unwrap_or(false)
     }
 
     /// 当 Live 备份缺失时，尝试用 SSOT（当前供应商）写回 Live，以解除占位符接管。
@@ -1447,6 +1699,21 @@ impl ProxyService {
             .await
             .map_err(|e| format!("清除接管状态失败: {e}"))?;
 
+        for app_type in ["claude", "codex", "gemini"] {
+            let mut config = self
+                .db
+                .get_proxy_config_for_app(app_type)
+                .await
+                .map_err(|e| format!("读取 {app_type} 接管状态失败: {e}"))?;
+            if config.enabled {
+                config.enabled = false;
+                self.db
+                    .update_proxy_config_for_app(config)
+                    .await
+                    .map_err(|e| format!("清除 {app_type} 接管状态失败: {e}"))?;
+            }
+        }
+
         // 3. 删除备份
         self.db
             .delete_all_live_backups()
@@ -1462,61 +1729,9 @@ impl ProxyService {
     /// 用于兜底处理：当数据库备份缺失但 Live 文件已经写成代理占位符时，
     /// 启动流程可以据此触发恢复逻辑。
     pub fn detect_takeover_in_live_configs(&self) -> bool {
-        if let Ok(config) = self.read_claude_live() {
-            if Self::is_claude_live_taken_over(&config) {
-                return true;
-            }
-        }
-
-        if let Ok(config) = self.read_codex_live() {
-            if Self::is_codex_live_taken_over(&config) {
-                return true;
-            }
-        }
-
-        if let Ok(config) = self.read_gemini_live() {
-            if Self::is_gemini_live_taken_over(&config) {
-                return true;
-            }
-        }
-
-        false
-    }
-
-    fn is_claude_live_taken_over(config: &Value) -> bool {
-        let env = match config.get("env").and_then(|v| v.as_object()) {
-            Some(env) => env,
-            None => return false,
-        };
-
-        for key in [
-            "ANTHROPIC_AUTH_TOKEN",
-            "ANTHROPIC_API_KEY",
-            "OPENROUTER_API_KEY",
-            "OPENAI_API_KEY",
-        ] {
-            if env.get(key).and_then(|v| v.as_str()) == Some(PROXY_TOKEN_PLACEHOLDER) {
-                return true;
-            }
-        }
-
-        false
-    }
-
-    fn is_codex_live_taken_over(config: &Value) -> bool {
-        let auth = match config.get("auth").and_then(|v| v.as_object()) {
-            Some(auth) => auth,
-            None => return false,
-        };
-        auth.get("OPENAI_API_KEY").and_then(|v| v.as_str()) == Some(PROXY_TOKEN_PLACEHOLDER)
-    }
-
-    fn is_gemini_live_taken_over(config: &Value) -> bool {
-        let env = match config.get("env").and_then(|v| v.as_object()) {
-            Some(env) => env,
-            None => return false,
-        };
-        env.get("GEMINI_API_KEY").and_then(|v| v.as_str()) == Some(PROXY_TOKEN_PLACEHOLDER)
+        [AppType::Claude, AppType::Codex, AppType::Gemini]
+            .iter()
+            .any(|app_type| self.detect_takeover_in_live_config_for_app(app_type))
     }
 
     /// 从供应商配置更新 Live 备份（用于代理模式下的热切换）
@@ -1529,6 +1744,20 @@ impl ProxyService {
         provider: &Provider,
     ) -> Result<(), String> {
         let _guard = self.switch_locks.lock_for_app(app_type).await;
+        let app = AppType::from_str(app_type).map_err(|_| format!("未知的应用类型: {app_type}"))?;
+        let takeover_config = self
+            .db
+            .get_proxy_config_for_app(app_type)
+            .await
+            .map_err(|e| format!("获取 {app_type} 接管状态失败: {e}"))?;
+        if takeover_config.enabled
+            && self.takeover_ownership_for_app(&app).await? != TakeoverOwnership::Owned
+        {
+            self.clear_takeover_state_for_app(app_type).await?;
+            return Err(format!(
+                "{app_type} 的代理接管所有权已丢失，请先关闭外部代理并重新启用 Lite 接管"
+            ));
+        }
         self.update_live_backup_from_provider_inner(app_type, provider)
             .await
     }
@@ -1573,6 +1802,11 @@ impl ProxyService {
                 anchor_config_text,
             )
             .map_err(|e| format!("归一化 Codex restore backup 失败: {e}"))?;
+            if effective_settings.get("modelCatalog").is_none() {
+                if let Some(object) = effective_settings.as_object_mut() {
+                    object.insert("modelCatalog".to_string(), json!({ "models": [] }));
+                }
+            }
         }
 
         let backup_json = match app_type_enum {
@@ -1637,7 +1871,20 @@ impl ProxyService {
             .await
             .map_err(|e| format!("读取 {app_type} 备份失败: {e}"))?
             .is_some();
-        let live_taken_over = self.detect_takeover_in_live_config_for_app(&app_type_enum);
+        let takeover_config = self
+            .db
+            .get_proxy_config_for_app(app_type_enum.as_str())
+            .await
+            .map_err(|e| format!("读取 {app_type} 接管状态失败: {e}"))?;
+        let ownership = self.takeover_ownership_for_app(&app_type_enum).await?;
+        if takeover_config.enabled && ownership != TakeoverOwnership::Owned {
+            self.clear_takeover_state_for_app(app_type_enum.as_str())
+                .await?;
+            return Err(format!(
+                "{app_type} 的代理接管所有权已丢失，请先关闭外部代理并重新启用 Lite 接管"
+            ));
+        }
+        let live_taken_over = ownership == TakeoverOwnership::Owned;
         let should_sync_backup = has_backup || live_taken_over;
 
         self.db
@@ -1652,6 +1899,9 @@ impl ProxyService {
 
             if matches!(app_type_enum, AppType::Claude) {
                 self.sync_claude_live_from_provider_while_proxy_active(&provider)
+                    .await?;
+            } else if live_taken_over && matches!(app_type_enum, AppType::Codex) {
+                self.sync_codex_live_from_provider_while_proxy_active(&provider)
                     .await?;
             }
         }
@@ -1822,6 +2072,7 @@ impl ProxyService {
     fn write_codex_live(&self, config: &Value) -> Result<(), String> {
         use crate::codex_config::{
             get_codex_auth_path, get_codex_config_path, write_codex_live_atomic,
+            write_codex_provider_live_with_model_catalog,
         };
 
         let auth = config.get("auth");
@@ -1830,6 +2081,10 @@ impl ProxyService {
         // Proxy restore writes saved live backups verbatim. Provider-driven writes go
         // through write_live_with_common_config(), which normalizes Codex provider ids.
         match (auth, config_str) {
+            (Some(auth), Some(cfg)) if config.get("modelCatalog").is_some() => {
+                write_codex_provider_live_with_model_catalog(config, auth, cfg)
+                    .map_err(|e| format!("写入 Codex 配置失败: {e}"))?
+            }
             (Some(auth), Some(cfg)) => write_codex_live_atomic(auth, Some(cfg))
                 .map_err(|e| format!("写入 Codex 配置失败: {e}"))?,
             (Some(auth), None) => {
@@ -1899,6 +2154,33 @@ impl ProxyService {
             .get_proxy_config()
             .await
             .map_err(|e| format!("获取代理配置失败: {e}"))?;
+        let require_restart = config.listen_address != previous.listen_address
+            || config.listen_port != previous.listen_port;
+        let mut owned_apps = Vec::new();
+        if require_restart {
+            let (previous_url, previous_codex_url) = Self::proxy_urls_from_config(&previous);
+            for app_type in [AppType::Claude, AppType::Codex, AppType::Gemini] {
+                let takeover_config = self
+                    .db
+                    .get_proxy_config_for_app(app_type.as_str())
+                    .await
+                    .map_err(|e| format!("获取 {} 接管状态失败: {e}", app_type.as_str()))?;
+                if !takeover_config.enabled {
+                    continue;
+                }
+
+                let ownership = self.takeover_ownership_for_app_with_urls(
+                    &app_type,
+                    &previous_url,
+                    &previous_codex_url,
+                );
+                if ownership == TakeoverOwnership::Owned {
+                    owned_apps.push(app_type);
+                } else {
+                    self.clear_takeover_state_for_app(app_type.as_str()).await?;
+                }
+            }
+        }
 
         // 保存到数据库（保持 live_takeover_active 状态不变）
         let mut new_config = config.clone();
@@ -1914,10 +2196,6 @@ impl ProxyService {
         if server_guard.is_none() {
             return Ok(());
         }
-
-        // 判断是否需要重启（地址或端口变更）
-        let require_restart = new_config.listen_address != previous.listen_address
-            || new_config.listen_port != previous.listen_port;
 
         if require_restart {
             if let Some(server) = server_guard.take() {
@@ -1937,30 +2215,13 @@ impl ProxyService {
             *server_guard = Some(new_server);
             log::info!("代理配置已更新，服务器已自动重启应用最新配置");
 
-            // 如果当前存在任意 app 的 Live 接管，需要同步更新 Live 中的代理地址（否则客户端仍指向旧端口）
+            // 只更新在旧地址上仍由 Lite 精确拥有的 Harness。
             drop(server_guard);
-            if let Ok(takeover) = self.get_takeover_status().await {
-                let mut updated_any = false;
-
-                if takeover.claude {
-                    self.takeover_live_config_best_effort(&AppType::Claude)
-                        .await?;
-                    updated_any = true;
-                }
-                if takeover.codex {
-                    self.takeover_live_config_best_effort(&AppType::Codex)
-                        .await?;
-                    updated_any = true;
-                }
-                if takeover.gemini {
-                    self.takeover_live_config_best_effort(&AppType::Gemini)
-                        .await?;
-                    updated_any = true;
-                }
-
-                if updated_any {
-                    log::info!("已同步更新 Live 配置中的代理地址");
-                }
+            for app_type in &owned_apps {
+                self.takeover_live_config_best_effort(app_type).await?;
+            }
+            if !owned_apps.is_empty() {
+                log::info!("已同步更新 Lite 所有的 Live 配置代理地址");
             }
 
             return Ok(());
@@ -2353,7 +2614,9 @@ model = "gpt-5.1-codex"
                     "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME": "DeepSeek V4 Flash",
                     "ANTHROPIC_DEFAULT_SONNET_MODEL": "deepseek-v4-pro[1M]",
                     "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": "DeepSeek V4 Pro",
-                    "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek-v4-ultra [1m]"
+                    "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek-v4-ultra [1m]",
+                    "ANTHROPIC_DEFAULT_FABLE_MODEL": "deepseek-v5-premium[1M]",
+                    "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME": "DeepSeek V5 Premium"
                 },
                 "permissions": { "allow": ["Read"] }
             }),
@@ -2408,7 +2671,7 @@ model = "gpt-5.1-codex"
             live.get("env")
                 .and_then(|env| env.get("ANTHROPIC_BASE_URL"))
                 .and_then(|v| v.as_str()),
-            Some("http://127.0.0.1:15721"),
+            Some("http://127.0.0.1:15731"),
             "takeover proxy URL should remain active"
         );
         assert!(
@@ -2439,7 +2702,7 @@ model = "gpt-5.1-codex"
             live_env
                 .get("ANTHROPIC_DEFAULT_SONNET_MODEL")
                 .and_then(|v| v.as_str()),
-            Some("claude-sonnet-4-6[1M]"),
+            Some("claude-sonnet-5-5[1M]"),
             "Sonnet role should carry the local 1M declaration for Claude Code"
         );
         assert_eq!(
@@ -2453,7 +2716,7 @@ model = "gpt-5.1-codex"
             live_env
                 .get("ANTHROPIC_DEFAULT_OPUS_MODEL")
                 .and_then(|v| v.as_str()),
-            Some("claude-opus-4-7[1M]"),
+            Some("claude-opus-5-5[1M]"),
             "Opus role should preserve the current provider 1M capability marker"
         );
         assert_eq!(
@@ -2462,6 +2725,20 @@ model = "gpt-5.1-codex"
                 .and_then(|v| v.as_str()),
             Some("deepseek-v4-ultra"),
             "implicit display names should strip the local 1M marker"
+        );
+        assert_eq!(
+            live_env
+                .get("ANTHROPIC_DEFAULT_FABLE_MODEL")
+                .and_then(|v| v.as_str()),
+            Some("claude-fable-5-1[1M]"),
+            "Fable role should use a stable takeover alias"
+        );
+        assert_eq!(
+            live_env
+                .get("ANTHROPIC_DEFAULT_FABLE_MODEL_NAME")
+                .and_then(|v| v.as_str()),
+            Some("DeepSeek V5 Premium"),
+            "Fable display name should identify the current provider model"
         );
 
         let backup = db
@@ -2885,7 +3162,13 @@ name = "AiHubMix"
 base_url = "https://aihubmix.example/v1"
 wire_api = "responses"
 requires_openai_auth = true
-"#
+"#,
+                "modelCatalog": {
+                    "models": [
+                        {"displayName": "gpt-5.6-sol", "model": "grok-4.5"},
+                        {"displayName": "gpt-5.5", "model": "grok-4.3"}
+                    ]
+                }
             }),
             None,
         );
@@ -2914,7 +3197,7 @@ model = "gpt-5.4"
 
 [model_providers.rightcode]
 name = "RightCode"
-base_url = "http://127.0.0.1:15721/v1"
+base_url = "http://127.0.0.1:15731/v1"
 wire_api = "responses"
 requires_openai_auth = true
 "#
@@ -2925,6 +3208,44 @@ requires_openai_auth = true
             .hot_switch_provider("codex", "b")
             .await
             .expect("hot switch Codex provider");
+
+        let taken_over_live = service
+            .read_codex_live()
+            .expect("read hot-switched taken-over config");
+        let taken_over_config = taken_over_live["config"]
+            .as_str()
+            .expect("taken-over config string");
+        let taken_over_toml: toml::Value =
+            toml::from_str(taken_over_config).expect("parse taken-over config");
+        assert_eq!(
+            taken_over_toml
+                .get("model_catalog_json")
+                .and_then(|value| value.as_str()),
+            Some(crate::codex_config::CC_SWITCH_LITE_CODEX_MODEL_CATALOG_FILENAME),
+            "hot switch should update the active Codex menu catalog"
+        );
+        assert_eq!(
+            taken_over_toml
+                .get("model_providers")
+                .and_then(|providers| providers.get("rightcode"))
+                .and_then(|provider| provider.get("base_url"))
+                .and_then(|value| value.as_str()),
+            Some("http://127.0.0.1:15731/v1"),
+            "catalog sync must preserve the proxy takeover endpoint"
+        );
+        assert_eq!(
+            taken_over_live["auth"]["OPENAI_API_KEY"],
+            json!(PROXY_TOKEN_PLACEHOLDER),
+            "catalog sync must preserve the proxy credential placeholder"
+        );
+        let active_catalog: Value =
+            crate::config::read_json_file(&crate::codex_config::get_codex_model_catalog_path())
+                .expect("read hot-switched active catalog");
+        assert_eq!(
+            active_catalog["models"][0]["display_name"],
+            json!("gpt-5.6-sol")
+        );
+        assert_eq!(active_catalog["models"][0]["slug"], json!("grok-4.5"));
 
         let backup = db
             .get_live_backup("codex")
@@ -2981,6 +3302,18 @@ requires_openai_auth = true
             Some("aihubmix-key"),
             "restore should still use the hot-switched provider auth"
         );
+        assert_eq!(
+            parsed_live
+                .get("model_catalog_json")
+                .and_then(|value| value.as_str()),
+            Some(crate::codex_config::CC_SWITCH_LITE_CODEX_MODEL_CATALOG_FILENAME),
+            "proxy restore should project the hot-switched provider catalog"
+        );
+        let catalog: Value =
+            crate::config::read_json_file(&crate::codex_config::get_codex_model_catalog_path())
+                .expect("read restored Lite catalog");
+        assert_eq!(catalog["models"][0]["display_name"], json!("gpt-5.6-sol"));
+        assert_eq!(catalog["models"][0]["slug"], json!("grok-4.5"));
     }
 
     #[tokio::test]

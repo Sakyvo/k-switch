@@ -1,9 +1,25 @@
 import type { OpenCodeModel, OpenCodeProviderConfig } from "@/types";
-import type { PricingModelSourceOption } from "../ProviderAdvancedConfig";
 
 // ── Default configs ──────────────────────────────────────────────────
 
-export const CLAUDE_DEFAULT_CONFIG = JSON.stringify({ env: {} }, null, 2);
+// 新建 Claude 供应商默认启用五项快捷开关：隐藏 AI 署名、Teammates 模式、
+// Tool Search、最大强度思考、禁用自动升级。各供应商独立，用户可手动禁用。
+export const CLAUDE_DEFAULT_CONFIG = JSON.stringify(
+  {
+    attribution: {
+      commit: "",
+      pr: "",
+    },
+    env: {
+      CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1",
+      ENABLE_TOOL_SEARCH: "true",
+      CLAUDE_CODE_EFFORT_LEVEL: "max",
+      DISABLE_AUTOUPDATER: "1",
+    },
+  },
+  null,
+  2,
+);
 export const CLAUDE_DESKTOP_DEFAULT_CONFIG = JSON.stringify(
   {
     env: {
@@ -153,8 +169,3 @@ export function toOpencodeExtraOptions(
 }
 
 export { buildOmoProfilePreview } from "@/types/omo";
-
-export const normalizePricingSource = (
-  value?: string,
-): PricingModelSourceOption =>
-  value === "request" || value === "response" ? value : "inherit";

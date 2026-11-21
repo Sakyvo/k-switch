@@ -1,4 +1,4 @@
-# K Switch ｜ 人工验收包（047–049：2026-09-05；更名批次 050–053：2026-09-08；pi 批次 054–059：2026-09-10）
+# K Switch ｜ 人工验收包（047–049：2026-09-05；050–053：2026-09-08；054–059：2026-09-10；060–065：2026-09-13）
 
 初始批次交付：2026-08-29 ｜ 047 修复后重交付：2026-08-31 ｜ 048 分化后重交付：2026-09-01 ｜ 048 启动热修重交付：2026-09-02 ｜ 049 修正后重交付：2026-09-04 ｜ 049 弹窗切换修复重交付：2026-09-05 ｜ 构建入口：`CARGO_BUILD_JOBS=1 npx tauri build --ignore-version-mismatches --bundles nsis`
 
@@ -7,8 +7,8 @@
 | 项 | 值 |
 | --- | --- |
 | 版本 | 1.0.0（051 起全身份 K Switch） |
-| 可执行文件 | `.target/app/k-switch.exe`（30,446,592 B，SHA-256 `da22ccfb1af25c1c196d470706b01622fe18653238e80af5182bfd286b15f9c0`） |
-| 安装包 | `.target/installer/K Switch_1.0.0_x64-setup.exe`（9,963,123 B，SHA-256 `4b0a36d7f88d601265239db4ae878c0ceee7daae2d3e440598c5db7a363678c6`） |
+| 可执行文件 | `.target/app/k-switch.exe`（29,819,392 B，SHA-256 `e1f516881cd10185a9769c7b1ce72c61008aa08b464b0fd591a05cfa04f80229`） |
+| 安装包 | `.target/installer/K Switch_1.0.0_x64-setup.exe`（9,740,068 B，SHA-256 `034dd1ec2227ea1f757e86d2a0b039bb5b7fb53ca4a82b5dfa88bcd3443d6bc1`） |
 | 来源指纹 | 见 `.target/delivery.json`（`scripts/fingerprint.py` 实时计算；055–059 列车交付后随构建刷新） |
 | 交付状态 | `pending-manual-acceptance`（`delivery.json` 已更新；`.target/app-prev/` 守卫不变） |
 | 聚合快捷方式 | `K:\Projects	argets\k-switch.lnk` → `.target/app/`（旧 `cc-switch-lite.lnk` 已删除） |
@@ -17,6 +17,14 @@
 启动方式：直接运行 `.target/app/cc-switch-lite.exe`，或用安装包安装后从开始菜单启动。Lite 与官方 CC Switch 可共存（应用身份与私有数据隔离，仅共享 Harness 实际配置）。
 
 ## 二、本批次内容
+
+### UI 对齐与统计移除批次 060–065（Status: review，2026-09-13）
+- **060 切换器**：pi 移到 Codex 后、Gemini 前（ALL_APPS 与可见性设置同源调整）；按钮 px-3 对齐上游 3.20.3。
+- **061 主页卡片**：逐字对比上游后判定布局规格已同源，仅记录判定（Grok/OpenClaw 默认模型等上游新功能按本地优先不回移）。
+- **062 pi 列表卡片**：统一为主页卡片同族样式（rounded-2xl 规范），编辑/删除改图标按钮，模型元数据徽章从列表卡移除。
+- **063 pi 供应商子页面**：表单从窄对话框改为 FullScreenPanel 全屏子页（与 Codex 供应商同款），模型管理并入右栏；上下文窗口（1M/256k 人读格式）、输入类型、reasoning 等元数据在子页模型行显示。
+- **064 统计 UI 移除**：设置页「使用统计」tab（6→5）、顶栏统计入口按钮、UsageDashboard 组件树、proxy 面板「启用日志记录」开关全部删除；118 个专属 i18n 键清理；BYOK 额度/查询脚本保留。
+- **065 统计后端拆除 + v14 迁移**：usage_stats/session_usage*/proxy::usage 管线全删；v14 迁移 DROP proxy_request_logs / model_pricing / usage_daily_rollups / session_log_sync 四张表（升级前自动备份）；决策依据见 `.docs/adr/0009-remove-token-usage-statistics.md`。
 
 ### pi 接入批次 054–059（Status: review，2026-09-10）
 - **054 母配置文档层**：`~/.pi/agent/models.json` 唯一事实源；保序读写、未知字段透传、三态分类（缺失/合法/损坏+定位）、供应商与模型全操作、Pi 模型初值（1M 上下文/图片输入/reasoning true/五档恒等映射）；绝不读写 `auth.json`/`settings.json`（11 个单测）。
@@ -130,10 +138,14 @@
 26. **057 表单**：添加供应商（中文名）→ 保存 → models.json 末尾出现该键；重命名一个恰好是 pi 默认服务商的键 → 出现警告；删除供应商有二次确认。
 27. **058 模型**：填 baseUrl+apiKey 后「拉取模型」→ 字母序预选框；勾选若干 + 手动输入一个 id → 确认后模型行出现且带 1M/图片/reasoning 初值；拖拽模型行排序后保存供应商，文件内数组序一致。
 28. **059 测试**：模型行 Play 按钮对可用组合显示成功 toast（含延迟）；对不可用模型显示失败摘要；apiKey 填 `!echo x` 形态时按钮 title 出现「按字面值测试」提示。
+29. **060 切换器**：应用切换器顺序为 Claude → Claude Desktop → Codex → pi → Gemini → OpenCode → OpenClaw → Hermes；设置页「主页面显示」顺序一致。
+30. **062/063 pi 子页**：pi 列表卡片与主页卡片视觉一致（图标按钮）；点「编辑」进入全屏子页面（back 返回），模型行显示上下文（如 1M/256k）与输入类型；列表卡上无这些徽章。
+31. **064 统计移除**：设置页仅 5 个 tab（无「使用统计」）；主页顶栏无统计图表按钮；代理面板无「启用日志记录」开关。
+32. **065 数据删除**：在旧数据机器上升级启动后，`~/.k-switch/k-switch.db` 不再含 proxy_request_logs / model_pricing / usage_daily_rollups / session_log_sync 表（迁移前自动备份仍在 backups/）。
 
 ## 五、处于 review 的 issue（按 yako 工作流，后台验证完成、待人工 GUI 验收，不阻塞交付）
 
-016 Skills 磁盘发现 ｜ 017 MCP 磁盘发现 ｜ 018 彻底删除 ｜ 019 显式分发 ｜ 020 共享 Skill 位置 ｜ 021 Codex 分层供应商配置 ｜ 022 Claude/Gemini 分层配置 ｜ 023 通用配置档案 ｜ 024 严格表单同步 ｜ 025 路径感知校验 ｜ 026 本地路由覆盖 ｜ 030 Codex 默认模型组合框 ｜ 032 模型测试配置草稿 ｜ 033 供应商表单注水与 base_url ｜ 045 有效配置保序与来源着色 ｜ 046 Codex 去重 auth.json ｜ 047 通用配置档案同步与三键重分类 ｜ 048 通用配置档案分化全局/供应商 ｜ 049 档案管理器 UI 修正包 ｜ 050 K Switch 身份常量与目录搬迁 ｜ 051 K Switch 构建与交付身份 ｜ 054–059 pi 接入批次
+016 Skills 磁盘发现 ｜ 017 MCP 磁盘发现 ｜ 018 彻底删除 ｜ 019 显式分发 ｜ 020 共享 Skill 位置 ｜ 021 Codex 分层供应商配置 ｜ 022 Claude/Gemini 分层配置 ｜ 023 通用配置档案 ｜ 024 严格表单同步 ｜ 025 路径感知校验 ｜ 026 本地路由覆盖 ｜ 030 Codex 默认模型组合框 ｜ 032 模型测试配置草稿 ｜ 033 供应商表单注水与 base_url ｜ 045 有效配置保序与来源着色 ｜ 046 Codex 去重 auth.json ｜ 047 通用配置档案同步与三键重分类 ｜ 048 通用配置档案分化全局/供应商 ｜ 049 档案管理器 UI 修正包 ｜ 050 K Switch 身份常量与目录搬迁 ｜ 051 K Switch 构建与交付身份 ｜ 054–059 pi 接入批次 ｜ 060–065 UI 对齐与统计移除批次
 
 其余 issue（001–015、027–029、031、034–044）均 done。
 

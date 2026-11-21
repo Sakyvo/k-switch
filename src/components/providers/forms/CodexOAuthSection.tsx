@@ -21,6 +21,7 @@ import {
   X,
   Sparkles,
   User,
+  AlertTriangle,
 } from "lucide-react";
 import { useCodexOauth } from "./hooks/useCodexOauth";
 import { copyText } from "@/lib/clipboard";
@@ -183,6 +184,15 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
                 <div className="flex items-center gap-2">
                   <User className="h-5 w-5 text-muted-foreground" />
                   <span className="text-sm font-medium">{account.login}</span>
+                  {account.needs_relogin && (
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-kaiser-500 text-kaiser-700 dark:text-kaiser-300"
+                    >
+                      <AlertTriangle className="h-3 w-3" aria-hidden />
+                      {t("codexOauth.reloginRequired")}
+                    </Badge>
+                  )}
                   {defaultAccountId === account.id && (
                     <Badge variant="secondary" className="text-xs">
                       {t("codexOauth.defaultAccount", "默认")}

@@ -46,6 +46,8 @@ pnpm dev
 | `pnpm format` | Format code (Prettier) |
 | `pnpm format:check` | Check code formatting |
 
+Generated build, test, staging, and packaging output stays under `.target/`: Vite uses `.target/web/`, Cargo and Tauri use `.target/cargo/`, Vitest coverage uses `.target/vitest/coverage/`, and Flatpak uses `.target/flatpak/`.
+
 For Rust backend:
 
 ```bash
@@ -173,6 +175,8 @@ pnpm dev
 | `pnpm lint` | ESLint 检查 |
 | `pnpm format` | 格式化代码（Prettier） |
 | `pnpm format:check` | 检查代码格式 |
+
+构建、测试、暂存与打包生成物统一位于 `.target/`：Vite 使用 `.target/web/`，Cargo 与 Tauri 使用 `.target/cargo/`，Vitest 覆盖率报告使用 `.target/vitest/coverage/`，Flatpak 使用 `.target/flatpak/`。
 
 Rust 后端命令：
 

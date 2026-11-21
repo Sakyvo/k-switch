@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "CC Switch",
+    "title": "K Switch",
     "description": "All-in-One Assistant for Claude Code, Codex & Gemini CLI"
   },
   "common": {
@@ -40,12 +40,16 @@
     "deleting": "Deleting...",
     "auto": "Auto",
     "enabled": "Enabled",
-    "notSet": "Not Set"
+    "notSet": "Not Set",
+    "duplicate": "Duplicate",
+    "searchModels": "Search model IDs",
+    "selectModelNoMatch": "No matching models",
+    "selectModelTitle": "Select Model"
   },
   "firstRunNotice": {
-    "title": "Welcome to CC Switch",
-    "bodyDefault": "CC Switch lets you switch between multiple Claude Code / Codex / Gemini CLI providers with a single click. If you already had these tools configured, CC Switch has saved your existing setup as a provider named “default” so none of your previous configuration is lost.",
-    "bodyOfficial": "An “Official” preset is also included in the list — click it any time you want to switch back to the official default. CC Switch automatically backs up your current config to “default” before switching, so you can move back and forth freely. That's how CC Switch works 😊",
+    "title": "Welcome to K Switch",
+    "bodyDefault": "K Switch lets you switch between multiple Claude Code / Codex / Gemini CLI providers with a single click. If you already had these tools configured, K Switch has saved your existing setup as a provider named “default” so none of your previous configuration is lost.",
+    "bodyOfficial": "An “Official” preset is also included in the list — click it any time you want to switch back to the official default. K Switch automatically backs up your current config to “default” before switching, so you can move back and forth freely. That's how K Switch works 😊",
     "confirm": "Got it"
   },
   "apiKeyInput": {
@@ -65,6 +69,42 @@
     "guideReassurance": "Don't worry — your original configuration is safely stored in the default provider and won't be lost.",
     "emptyTitle": "No common config snippet yet",
     "emptyHint": "Click \"Extract from Editor\" below to extract reusable parts from your current configuration"
+  },
+  "commonConfigProfiles": {
+    "profileLabel": "Common config profile",
+    "providerProfileLabel": "Provider config profile",
+    "none": "No profile",
+    "noneHint": "No common config profile; only this provider's own config is written.",
+    "appliedHint": "When saved, this profile is merged with the provider's base config.",
+    "manage": "Manage profiles",
+    "title": "{{app}} common config profiles",
+    "name": "Profile name",
+    "content": "Profile content",
+    "claudeFormatHint": "JSON; merged into settings.json when saved.",
+    "codexFormatHint": "TOML; appended to the end of config.toml when saved.",
+    "create": "New profile",
+    "saveProfile": "Save profile",
+    "delete": "Delete profile",
+    "extract": "Extract from disk",
+    "apply": "Apply to disk",
+    "kindGlobal": "Global",
+    "kindProvider": "Provider",
+    "loadFailed": "Failed to load common config profiles: {{error}}",
+    "saveFailed": "Failed to save common config profile: {{error}}",
+    "createFailed": "Failed to create common config profile: {{error}}",
+    "deleteTitle": "Delete common config profile",
+    "deleteMessage": "Delete profile \"{{name}}\"?",
+    "deleteFailed": "Failed to delete common config profile: {{error}}",
+    "applyFailed": "Failed to apply common config profile: {{error}}",
+    "extractFailed": "Failed to extract from disk: {{error}}",
+    "dirtyTitle": "Discard unsaved changes?",
+    "dirtyMessage": "This profile has unsaved changes that will be lost.",
+    "discard": "Discard changes",
+    "continueEditing": "Keep editing",
+    "saved": "Profile saved",
+    "created": "Profile created",
+    "deleted": "Profile deleted",
+    "applied": "Applied to disk"
   },
   "claudeConfig": {
     "configLabel": "Claude Code settings.json (JSON) *",
@@ -110,6 +150,8 @@
     "enable": "Enable",
     "inUse": "In Use",
     "blockedByProxy": "Blocked",
+    "editProviderNamed": "Edit {{app}} Provider",
+    "addProviderNamed": "Add {{app}} Provider",
     "editProvider": "Edit Provider",
     "editProviderHint": "Configuration will be applied to the current provider immediately after update.",
     "deleteProvider": "Delete Provider",
@@ -171,7 +213,8 @@
         "oauthHint": "Google official uses OAuth personal authentication, no need to fill in API Key. The browser will automatically open for login on first use.",
         "apiKeyPlaceholder": "Enter Gemini API Key"
       }
-    }
+    },
+    "confirmDuplicate": "Duplicate provider {{name}}?"
   },
   "claudeCode": {
     "needsRouting": "Needs Routing",
@@ -189,7 +232,7 @@
     "modelMappingOffHint": "If your provider does not offer native Claude series models, please enable this switch.",
     "modelMappingOnHint": "Claude Desktop currently restricts model IDs. If your provider offers non-Claude models, enable this switch and keep local routing running while in use.",
     "routeMapTitle": "Model mapping",
-    "routeMapHint": "Choose a model role and CC Switch will generate a Claude Desktop-compatible route automatically. Use the menu display name for branded models such as DeepSeek or Kimi; requested model IDs are sent upstream exactly as entered.",
+    "routeMapHint": "Choose a model role and K Switch will generate a Claude Desktop-compatible route automatically. Use the menu display name for branded models such as DeepSeek or Kimi; requested model IDs are sent upstream exactly as entered.",
     "routeModelLabel": "Model role",
     "routeRoleSonnet": "Sonnet",
     "routeRoleOpus": "Opus",
@@ -225,7 +268,7 @@
     "providerDeleted": "Provider deleted successfully",
     "switchSuccess": "Switch successful!",
     "claudeDesktopRestartRequired": "Switched successfully. Restart Claude Desktop to apply changes.",
-    "claudeDesktopProxyRestartRequired": "Switched successfully. Keep CC Switch running and restart Claude Desktop to apply changes.",
+    "claudeDesktopProxyRestartRequired": "Switched successfully. Keep K Switch running and restart Claude Desktop to apply changes.",
     "addToConfigSuccess": "Added to config",
     "removeFromConfigSuccess": "Removed from config",
     "switchFailedTitle": "Switch failed",
@@ -266,7 +309,7 @@
     "deleteProvider": "Delete Provider",
     "deleteProviderMessage": "Are you sure you want to delete provider \"{{name}}\"? This action cannot be undone.",
     "removeProvider": "Remove Provider",
-    "removeProviderMessage": "Are you sure you want to remove provider \"{{name}}\" from the configuration?\n\nAfter removal, this provider will no longer be active, but the configuration data will be retained in CC Switch. You can re-add it at any time.",
+    "removeProviderMessage": "Are you sure you want to remove provider \"{{name}}\" from the configuration?\n\nAfter removal, this provider will no longer be active, but the configuration data will be retained in K Switch. You can re-add it at any time.",
     "proxy": {
       "title": "Enable Local Routing",
       "message": "Local routing is an advanced feature. Please make sure you understand how it works before enabling.\n\nWe recommend consulting the relevant documentation or your provider for proper configuration.",
@@ -341,7 +384,7 @@
       },
       "globalProxy": {
         "title": "Global Outbound Proxy",
-        "description": "Configure proxy for CC Switch to access external APIs"
+        "description": "Configure proxy for K Switch to access external APIs"
       },
       "data": {
         "title": "Data Management",
@@ -411,7 +454,7 @@
     "themeDark": "Dark",
     "themeSystem": "System",
     "importExport": "SQL Import/Export",
-    "importExportHint": "Import or export database SQL backups for migration or restore (import supports only backups exported by CC Switch).",
+    "importExportHint": "Import or export database SQL backups for migration or restore (import supports only backups exported by K Switch).",
     "exportConfig": "Export SQL Backup",
     "selectConfigFile": "Select SQL File",
     "noFileSelected": "No configuration file selected.",
@@ -501,7 +544,7 @@
         "synologyHint": "Install and enable the WebDAV Server package in Synology Package Center first.",
         "custom": "Custom"
       },
-      "remoteRootDefault": "Default: cc-switch-sync",
+      "remoteRootDefault": "Default: k-switch-sync",
       "profileDefault": "Default: default",
       "saveAndTestSuccess": "Config saved, connection OK",
       "saveAndTestFailed": "Config saved, but connection test failed: {{error}}",
@@ -547,7 +590,7 @@
     "windowBehavior": "Window Behavior",
     "windowBehaviorHint": "Configure window minimize and Claude plugin integration policies.",
     "launchOnStartup": "Launch on Startup",
-    "launchOnStartupDescription": "Automatically run CC Switch when system starts",
+    "launchOnStartupDescription": "Automatically run K Switch when system starts",
     "silentStartup": "Silent Startup",
     "silentStartupDescription": "Start in background mode without showing main window",
     "autoLaunchFailed": "Failed to set auto-launch",
@@ -569,10 +612,10 @@
     },
     "skillStorage": {
       "title": "Skill Storage Location",
-      "description": "Choose where CC Switch stores the master copies of your skills",
-      "ccSwitch": "CC Switch",
+      "description": "Choose where K Switch stores the master copies of your skills",
+      "ccSwitch": "K Switch",
       "unified": "~/.agents/skills",
-      "ccSwitchHint": "Skills are stored in ~/.cc-switch/skills/ and synced to each app via symlink or copy.",
+      "ccSwitchHint": "Skills are stored in ~/.k-switch/skills/ and synced to each app via symlink or copy.",
       "unifiedHint": "Skills are stored in ~/.agents/skills/, the Agent Skills open standard. Compatible tools (Claude Code, Codex, Gemini CLI, etc.) discover skills here natively.",
       "confirmTitle": "Migrate Skill Storage",
       "confirmMessage": "{{count}} skill(s) will be moved to the new location. Continue?",
@@ -618,9 +661,9 @@
     },
     "configDirectoryOverride": "Configuration Directory Override (Advanced)",
     "configDirectoryDescription": "When using Claude Code or Codex in environments like WSL, you can manually specify the configuration directory to the one in WSL to keep provider data consistent with the main environment.",
-    "appConfigDir": "CC Switch Configuration Directory",
-    "appConfigDirDescription": "Customize the storage location for CC Switch configuration (point to cloud sync folder to enable config sync)",
-    "browsePlaceholderApp": "e.g., C:\\Users\\Administrator\\.cc-switch",
+    "appConfigDir": "K Switch Configuration Directory",
+    "appConfigDirDescription": "Customize the storage location for K Switch configuration (point to cloud sync folder to enable config sync)",
+    "browsePlaceholderApp": "e.g., C:\\Users\\Administrator\\.k-switch",
     "claudeConfigDir": "Claude Code Configuration Directory",
     "claudeConfigDirDescription": "Override Claude configuration directory (settings.json) and keep claude.json (MCP) alongside it.",
     "codexConfigDir": "Codex Configuration Directory",
@@ -674,7 +717,7 @@
     "importFailedError": "Import config failed: {{message}}",
     "exportFailedError": "Export config failed:",
     "restartRequired": "Restart Required",
-    "restartRequiredMessage": "Modifying the CC Switch configuration directory requires restarting the application to take effect. Restart now?",
+    "restartRequiredMessage": "Modifying the K Switch configuration directory requires restarting the application to take effect. Restart now?",
     "restartNow": "Restart Now",
     "restartLater": "Restart Later",
     "restartFailed": "Application restart failed, please manually close and reopen.",
@@ -708,7 +751,57 @@
       "defaultCostMultiplierRequired": "Default multiplier is required",
       "defaultCostMultiplierInvalid": "Invalid multiplier format"
     },
-    "saveFailedGeneric": "Save failed, please try again"
+    "saveFailedGeneric": "Save failed, please try again",
+    "pageAnimations": "Page animations",
+    "pageAnimationsDescription": "Enable page transition animations",
+    "pageAnimationSpeed": "Animation speed",
+    "pageAnimationSpeedValue": "Speed value",
+    "pageAnimationSpeedOff": "0.00 = off",
+    "trayMenuOnLeftClick": "Left-click opens main window",
+    "trayMenuOnLeftClickDescription": "When enabled, left-clicking the tray icon opens the main window directly; when disabled, it shows the menu",
+    "aboutLite": {
+      "appConfigPath": "K Switch config file",
+      "attribution": "Attribution",
+      "attributionHint": "This app is a derivative work built on upstream CC Switch (MIT license), preserving all original copyright notices.",
+      "buildInformation": "Build information",
+      "copyPath": "Copy path",
+      "copyright": "© farion1231 and CC Switch contributors (MIT); the K Switch fork continues development on that base",
+      "dataDir": "Data directory",
+      "dataDirFallback": "Data directory fell back ({{reason}})",
+      "environmentDiagnostics": "Environment diagnostics",
+      "environmentDiagnosticsHint": "Detect each model CLI's installation environment and version",
+      "latestVersion": "Latest version",
+      "license": "License",
+      "liteVersion": "K Switch version",
+      "localPaths": "Local paths",
+      "localPathsHint": "Actual on-disk locations of each app's config files",
+      "pathCopied": "Path copied",
+      "pathCopyFailed": "Copy failed",
+      "piProfiles": "pi Model Default Profiles",
+      "piProfilesAutoUpdate": "Check for updates automatically",
+      "piProfilesAutoUpdateHint": "Checks once a day; manual checks always work, even when disabled.",
+      "piProfilesContextWindow": "Context window",
+      "piProfilesEntries": "Entries",
+      "piProfilesHint": "A curated model delta table (pi-model-profiles.md); “Add Model” prefills by keyword. Models not listed use generic fallback values.",
+      "piProfilesInput": "Input",
+      "piProfilesKeyword": "Keyword",
+      "piProfilesLastFetched": "Last updated",
+      "piProfilesMaxTokens": "Max output",
+      "piProfilesNever": "Never",
+      "piProfilesOpen": "View pi model default profiles",
+      "piProfilesRefresh": "Check for updates",
+      "piProfilesRefreshFailed": "Check failed; using the local version",
+      "piProfilesRestoreBuiltin": "Restore built-in version",
+      "piProfilesRestoreHint": "Deletes the local cache, falls back to the built-in version and turns automatic checks off.",
+      "piProfilesSourceBuiltin": "Built-in",
+      "piProfilesSourceRemote": "Remote",
+      "piProfilesTextOnly": "Text only",
+      "piProfilesThinking": "Thinking Mapping",
+      "summary": "K Switch is an independent distribution of CC Switch, rebuilt from the official CC Switch 3.15.0 baseline.",
+      "upstreamBase": "Upstream baseline",
+      "upstreamRepository": "Upstream repository",
+      "windowsDiagnosticsDisabled": "Environment diagnostics are disabled by default on Windows"
+    }
   },
   "apps": {
     "claude": "Claude",
@@ -719,7 +812,8 @@
     "gemini": "Gemini",
     "opencode": "OpenCode",
     "openclaw": "OpenClaw",
-    "hermes": "Hermes"
+    "hermes": "Hermes",
+    "pi": "pi"
   },
   "sessionManager": {
     "title": "Session Manager",
@@ -818,7 +912,7 @@
     "supplierNamePlaceholder": "e.g., Anthropic Official",
     "websiteUrl": "Website URL",
     "websiteUrlPlaceholder": "https://example.com (optional)",
-    "apiEndpoint": "API Endpoint",
+    "apiEndpoint": "base url",
     "apiEndpointPlaceholder": "https://your-api-endpoint.com",
     "codexApiEndpointPlaceholder": "https://your-api-endpoint.com/v1",
     "manageAndTest": "Manage & Test",
@@ -835,30 +929,30 @@
     "officialHint": "💡 Official provider uses browser login, no API Key needed",
     "getApiKey": "Get API Key",
     "partnerPromotion": {
-      "packycode": "PackyCode is an official partner of CC Switch. Register using this link and enter \"cc-switch\" promo code during recharge to get 10% off",
-      "patewayai": "PatewayAI offers special benefits for CC Switch users. Register via this link to receive $3 credit.",
-      "claudeapi": "ClaudeAPI offers special benefits for CC Switch users. Register via this link to claim test credits.",
+      "packycode": "PackyCode is an official partner of K Switch. Register using this link and enter \"cc-switch\" promo code during recharge to get 10% off",
+      "patewayai": "PatewayAI offers special benefits for K Switch users. Register via this link to receive $3 credit.",
+      "claudeapi": "ClaudeAPI offers special benefits for K Switch users. Register via this link to claim test credits.",
       "claudecn": "ClaudeCN is an enterprise-grade AI gateway operated by a registered company, supporting enterprise procurement processes with corporate payments, contracts, and compliance guarantees.",
-      "runapi": "RunAPI offers special benefits for CC Switch users. Register via this link and contact customer support to claim ¥14 free credit.",
+      "runapi": "RunAPI offers special benefits for K Switch users. Register via this link and contact customer support to claim ¥14 free credit.",
       "minimax_cn": "MiniMax Coding Plan Special Offer, Starter from ¥9.9",
       "minimax_en": "MiniMax Coding Plan Black Friday, Starter is now $2/mo (80% OFF!)",
       "dmxapi": "Claude Code exclusive model 66% OFF now!",
-      "cubence": "Cubence is an official partner of CC Switch. Register using this link and enter \"CCSWITCH\" promo code during recharge to get 10% off every top-up",
-      "aigocode": "AIGoCode is an official partner of CC Switch. Register using this link and get 10% bonus credit on your first top-up!",
-      "rightcode": "RightCode is an official partner of CC Switch. Register using this link and get 5% bonus credit on every top-up!",
-      "aicodemirror": "AICodeMirror is an official partner of CC Switch. Register using this link to get 20% off!",
-      "aicoding": "AI Coding offers an exclusive discount for CC Switch users — 10% off your first top-up!",
-      "crazyrouter": "CrazyRouter offers an exclusive bonus for CC Switch users — 30% extra credit on your first top-up!",
-      "sssaicode": "SSAI Code offers an exclusive bonus for CC Switch users — $10 extra credit on every top-up!",
-      "siliconflow": "SiliconFlow is an official partner of CC Switch",
-      "ucloud": "Compshare offers an exclusive bonus for CC Switch users — register via this link to get ¥5 platform trial credit!",
-      "micu": "Micu is an official partner of CC Switch",
+      "cubence": "Cubence is an official partner of K Switch. Register using this link and enter \"CCSWITCH\" promo code during recharge to get 10% off every top-up",
+      "aigocode": "AIGoCode is an official partner of K Switch. Register using this link and get 10% bonus credit on your first top-up!",
+      "rightcode": "RightCode is an official partner of K Switch. Register using this link and get 5% bonus credit on every top-up!",
+      "aicodemirror": "AICodeMirror is an official partner of K Switch. Register using this link to get 20% off!",
+      "aicoding": "AI Coding offers an exclusive discount for K Switch users — 10% off your first top-up!",
+      "crazyrouter": "CrazyRouter offers an exclusive bonus for K Switch users — 30% extra credit on your first top-up!",
+      "sssaicode": "SSAI Code offers an exclusive bonus for K Switch users — $10 extra credit on every top-up!",
+      "siliconflow": "SiliconFlow is an official partner of K Switch",
+      "ucloud": "Compshare offers an exclusive bonus for K Switch users — register via this link to get ¥5 platform trial credit!",
+      "micu": "Micu is an official partner of K Switch",
       "ctok": "Join the CTok community on the official website and subscribe to a plan.",
-      "lionccapi": "LionCCAPI offers exclusive benefits for CC Switch users. After registration, add WeChat HSQBJ088888888 and mention 'cc-switch' to receive $10 free credits!",
-      "shengsuanyun": "Shengsuanyun offers exclusive benefits for CC Switch users. New users who register via this link get ¥10 free credits and 10% bonus on first top-up!",
-      "lemondata": "Lemon Code offers a special promotion for CC Switch users. Sign up via this link to receive $1 in free credits.",
-      "doubaoseed": "DouBao offers exclusive benefits for CC Switch users: register via this link to get 500K tokens of inference credits for all DouBao text models and 5M tokens of free Seedance 2.0 credits.",
-      "volcengine_agentplan": "Volcengine Ark Agent Plan offers exclusive benefits for CC Switch users: subscribe via this link, starting from ¥40/month for new customers.",
+      "lionccapi": "LionCCAPI offers exclusive benefits for K Switch users. After registration, add WeChat HSQBJ088888888 and mention 'cc-switch' to receive $10 free credits!",
+      "shengsuanyun": "Shengsuanyun offers exclusive benefits for K Switch users. New users who register via this link get ¥10 free credits and 10% bonus on first top-up!",
+      "lemondata": "Lemon Code offers a special promotion for K Switch users. Sign up via this link to receive $1 in free credits.",
+      "doubaoseed": "DouBao offers exclusive benefits for K Switch users: register via this link to get 500K tokens of inference credits for all DouBao text models and 5M tokens of free Seedance 2.0 credits.",
+      "volcengine_agentplan": "Volcengine Ark Agent Plan offers exclusive benefits for K Switch users: subscribe via this link, starting from ¥40/month for new customers.",
       "byteplus": "Register via this link to get 500,000 tokens of free inference quota per model."
     },
     "presets": {
@@ -922,18 +1016,17 @@
     "haikuModelPlaceholder": "",
     "modelHelper": "Optional: Specify default Claude model to use, leave blank to use system default.",
     "modelMappingLabel": "Model Mapping",
-    "modelMappingHint": "Display names only affect the /model menu; 1M is only a Claude Code context-capability declaration.",
+    "modelMappingHint": "Display names only affect the /model menu;  is only a Claude Code context-capability declaration.",
     "modelRoleLabel": "Model role",
     "modelRoleSonnet": "Sonnet",
     "modelRoleOpus": "Opus",
     "modelRoleHaiku": "Haiku",
     "modelDisplayNameLabel": "Display name",
     "modelDisplayNamePlaceholder": "e.g. DeepSeek V4 Pro",
-    "requestModelLabel": "Requested model",
-    "modelOneMHeader": "Declare 1M",
+    "requestModelLabel": "Actual Request",
+    "modelOneMHeader": "1M",
     "modelOneMLabel": "1M",
     "fallbackModelLabel": "Default fallback model",
-    "fallbackModelHint": "Used only when a Claude Code request does not clearly map to Sonnet, Opus, or Haiku. Usually safe to leave blank.",
     "quickSetModels": "Quick Set",
     "quickSetSuccess": "Model name applied to all roles",
     "advancedOptionsToggle": "Advanced Options",
@@ -953,7 +1046,11 @@
     "fetchModelsAuthFailed": "API Key is invalid or lacks permission",
     "fetchModelsNotSupported": "This provider does not support fetching model list",
     "fetchModelsEndpointNotFound": "No reachable models endpoint found. Please check the Base URL or confirm whether the provider exposes this API.",
-    "fetchModelsTimeout": "Request timed out, please check network connection"
+    "fetchModelsTimeout": "Request timed out, please check network connection",
+    "continueEditing": "Keep editing",
+    "discardChanges": "Discard changes",
+    "unsavedExitMessage": "The form has unsaved changes that will be lost.",
+    "unsavedExitTitle": "Discard unsaved changes?"
   },
   "copilot": {
     "authSection": "GitHub Copilot Authentication",
@@ -987,7 +1084,8 @@
     "deploymentType": "GitHub Deployment Type",
     "deploymentGitHubCom": "GitHub.com",
     "deploymentEnterprise": "GitHub Enterprise Server",
-    "enterpriseDomainPlaceholder": "e.g. company.ghe.com"
+    "enterpriseDomainPlaceholder": "e.g. company.ghe.com",
+    "reloginRequired": "Your session expired; sign in to Copilot again."
   },
   "codexOauth": {
     "authStatus": "Auth status",
@@ -1010,7 +1108,8 @@
     "retry": "Retry",
     "copyCode": "Copy code",
     "fastMode": "FAST mode",
-    "fastModeDescription": "Send service_tier=\"priority\" for lower latency. Off by default — enabling it consumes your ChatGPT quota at a higher rate."
+    "fastModeDescription": "Send service_tier=\"priority\" for lower latency. Off by default — enabling it consumes your ChatGPT quota at a higher rate.",
+    "reloginRequired": "Your session expired; sign in to Codex again."
   },
   "endpointTest": {
     "title": "API Endpoint Management",
@@ -1075,12 +1174,15 @@
     "extractNoCommonConfig": "No common config available to extract from editor",
     "extractFailed": "Extract failed: {{error}}",
     "saveFailed": "Save failed: {{error}}",
-    "modelNameHint": "Specify the model to use, will be auto-updated in config.toml",
-    "modelName": "Model Name",
-    "modelNamePlaceholder": "e.g., gpt-5-codex",
+    "modelName": "Default Fallback Model",
     "contextWindow1M": "1M Context Window",
     "autoCompactLimit": "Auto Compact Limit",
-    "autoCompactLimitHint": "Auto-compacts history when context reaches this token limit"
+    "autoCompactLimitHint": "Auto-compacts history when context reaches this token limit",
+    "menuMappingsTitle": "Model Mappings",
+    "menuMappingsHint": "Set the actual model requested for each menu entry; unmapped entries use the default fallback model.",
+    "addMenuMapping": "Add mapping",
+    "mappingDisplayName": "Display name",
+    "mappingActualModel": "Actual model"
   },
   "geminiConfig": {
     "envFile": "Environment Variables (.env)",
@@ -1401,7 +1503,7 @@
       "deleteConfirm": "Are you sure you want to delete server \"{{id}}\"? This action cannot be undone.",
       "noServers": "No servers yet",
       "enabledApps": "Enabled Apps",
-      "noImportFound": "No MCP servers to import found. All servers are already managed by CC Switch.",
+      "noImportFound": "No MCP servers to import found. All servers are already managed by K Switch.",
       "importSuccess": "Successfully imported {{count}} MCP servers",
       "apps": {
         "claude": "Claude",
@@ -1513,32 +1615,31 @@
       "deleteMessage": "Are you sure you want to delete MCP server \"{{id}}\"? This action cannot be undone."
     },
     "presets": {
-      "title": "Select MCP Type",
+      "context7": {
+        "name": "@upstash/context7-mcp",
+        "description": "Context7 documentation search tool providing latest library docs and code examples, with higher limits when configured with a key"
+      },
+      "docs": "Docs",
       "enable": "Enable",
       "enabled": "Enabled",
-      "installed": "Installed",
-      "docs": "Docs",
-      "requiresEnv": "Requires env",
       "fetch": {
         "name": "mcp-server-fetch",
         "description": "Universal HTTP request tool, supports GET/POST and other HTTP methods, suitable for quick API requests and web data scraping"
       },
-      "time": {
-        "name": "@modelcontextprotocol/server-time",
-        "description": "Time query tool providing current time, timezone conversion, and date calculation features"
-      },
-      "memory": {
-        "name": "@modelcontextprotocol/server-memory",
-        "description": "Knowledge graph memory system supporting entities, relations, and observations to help AI remember important information from conversations"
-      },
-      "sequential-thinking": {
+      "installed": "Installed",
+      "requiresEnv": "Requires env",
+      "server-sequential-thinking": {
         "name": "@modelcontextprotocol/server-sequential-thinking",
         "description": "Sequential thinking tool helping AI break down complex problems into multiple steps for deeper thinking"
       },
-      "context7": {
-        "name": "@upstash/context7-mcp",
-        "description": "Context7 documentation search tool providing latest library docs and code examples, with higher limits when configured with a key"
-      }
+      "title": "Select MCP Type"
+    },
+    "smartImport": {
+      "detected": "Detected {{count}} MCP servers",
+      "editSingleOnly": "Edit mode supports a single server config at a time",
+      "empty": "No importable server found in mcpServers",
+      "invalidSpec": "missing a usable command or url",
+      "message": "The pasted content contains multiple servers. Confirming will import them all with the currently selected apps; name conflicts get a numeric suffix."
     }
   },
   "prompts": {
@@ -1580,7 +1681,16 @@
     "confirm": {
       "deleteTitle": "Confirm Delete",
       "deleteMessage": "Are you sure you want to delete prompt \"{{name}}\"?"
-    }
+    },
+    "diskReadFailed": "Failed to read the prompt file: {{error}}",
+    "exitFailed": "Failed to leave: {{error}}",
+    "discardChanges": "Discard changes",
+    "diskEditorPlaceholder": "Edit the on-disk prompt content here",
+    "save": "Save",
+    "saved": "Saved",
+    "unsaved": "Unsaved changes",
+    "unsavedExitMessage": "The prompt has unsaved changes that will be lost.",
+    "unsavedExitTitle": "Discard unsaved changes?"
   },
   "workspace": {
     "title": "Workspace Files",
@@ -1643,7 +1753,6 @@
     "modelId": "Model ID",
     "modelIdPlaceholder": "claude-3-sonnet",
     "modelName": "Display Name",
-    "modelNamePlaceholder": "Claude 3 Sonnet",
     "contextWindow": "Context Window",
     "maxTokens": "Max Output Tokens",
     "reasoning": "Reasoning Mode",
@@ -1753,9 +1862,7 @@
       "addModel": "Add model",
       "noModels": "No models configured. Switching to this provider won't change the default model.",
       "modelId": "Model ID",
-      "modelIdPlaceholder": "anthropic/claude-opus-4-7",
       "modelName": "Display name",
-      "modelNamePlaceholder": "Claude Opus 4.7",
       "contextLength": "Context length",
       "advancedOptions": "Advanced options",
       "modelsHint": "On switch, the first model is written to top-level model.default.",
@@ -1946,10 +2053,10 @@
     "noInstalledDescription": "Discover and install skills from repositories, or import existing skills",
     "discover": "Discover Skills",
     "import": "Import Existing",
-    "importDescription": "Select skills to import into CC Switch unified management",
+    "importDescription": "Select skills to import into K Switch unified management",
     "importSuccess": "Successfully imported {{count}} skills",
     "importSelected": "Import Selected ({{count}})",
-    "noUnmanagedFound": "No skills to import found. All skills are already managed by CC Switch.",
+    "noUnmanagedFound": "No skills to import found. All skills are already managed by K Switch.",
     "foundIn": "Found in",
     "local": "Local",
     "uninstallConfirm": "Are you sure you want to uninstall \"{{name}}\"? This will remove the skill from all apps and create a local backup first.",
@@ -1993,7 +2100,7 @@
   },
   "deeplink": {
     "confirmImport": "Confirm Import Provider",
-    "confirmImportDescription": "The following configuration will be imported from deep link into CC Switch",
+    "confirmImportDescription": "The following configuration will be imported from deep link into K Switch",
     "importPrompt": "Import Prompt",
     "importPromptDescription": "Please confirm whether to import this system prompt",
     "importMcp": "Import MCP Servers",
@@ -2089,7 +2196,44 @@
     "success": "Configuration migrated successfully",
     "skillsSuccess": "Automatically imported {{count}} skill(s) into unified management",
     "skillsFailed": "Failed to auto import skills",
-    "skillsFailedDescription": "Open the Skills page and click \"Import Existing\" to import manually (or restart and try again)."
+    "skillsFailedDescription": "Open the Skills page and click \"Import Existing\" to import manually (or restart and try again).",
+    "official": {
+      "actionConfirmFresh": "Confirm fresh start",
+      "actionFreshStart": "Fresh start",
+      "actionMigrate": "Migrate",
+      "actionRestart": "Restart app",
+      "actionRetry": "Retry",
+      "actionRetryProbe": "Re-scan",
+      "confirmFreshAction": "Fresh start",
+      "confirmFreshDescription": "A fresh start imports nothing from the official CC Switch; existing K Switch data stays untouched.",
+      "confirmFreshTitle": "Start fresh?",
+      "description": "Official CC Switch data was found on this machine; you can migrate its private configuration into K Switch.",
+      "failureAction": "Retry",
+      "failureDescription": "Migration did not finish: {{error}}",
+      "failureTitle": "Migration failed",
+      "freshSuccessDescription": "Fresh start applied; existing K Switch data is unchanged.",
+      "freshSuccessTitle": "Fresh start complete",
+      "needsCredentialCount": "{{count}} provider(s) need credentials re-entered",
+      "needsCredentialWarning": "Some provider credentials could not be migrated and must be re-entered.",
+      "oauthAccountsImported": "OAuth accounts imported: {{count}}",
+      "oauthIndependenceWarning": "OAuth sessions are independent between K Switch and the official app; you may need to sign in again.",
+      "oauthReloginWarning": "These accounts need re-login: {{accounts}}",
+      "omittedFieldPaths": "Fields not migrated: {{paths}}",
+      "privateStateOnly": "Only private configuration and data are migrated; the live Harness config stays shared.",
+      "providersImported": "Providers imported: {{count}}",
+      "readOnlyNotice": "Do not edit configuration in the official app during migration.",
+      "restartDescription": "Migration finished; restart the app to apply.",
+      "selectionMismatch": "The selected source no longer matches the scan; please re-scan.",
+      "skippedHint": "The following cannot be migrated and will be left as-is:",
+      "skippedMcp": "MCP servers: {{count}}",
+      "skippedSkill": "Skills: {{count}}",
+      "sourceLabel": "Migration source",
+      "successTitle": "Migration complete",
+      "title": "Migrate from official CC Switch",
+      "universalProvidersImported": "Universal providers imported: {{count}}",
+      "unsupportedSource": "This source cannot be migrated yet.",
+      "working": "Migrating…"
+    }
   },
   "agents": {
     "title": "Agents"
@@ -2626,5 +2770,131 @@
     "expiredHint": "Run the {{tool}} command to refresh your login",
     "queryFailed": "Query failed",
     "refresh": "Refresh"
+  },
+  "pi": {
+    "loadFailed": "Unable to read pi providers. Check the file and try again.",
+    "saveFailed": "Save failed. Your unsaved input has been kept.",
+    "dragHandle": "Drag to reorder",
+    "builtinInheritanceBadge": "Inherits built-in config",
+    "modelsCount": "{{count}} models",
+    "noBaseUrl": "No base url configured",
+    "providerSaved": "Provider saved",
+    "providerDeleted": "Provider deleted",
+    "missingFileHint": "Config file not found: {{path}}",
+    "brokenTitle": "Failed to parse the config file",
+    "brokenLocation": "Line {{line}}, column {{column}}",
+    "enterRepairMode": "Enter repair mode",
+    "saveRepair": "Save repair",
+    "deleteTitle": "Delete provider",
+    "deleteConfirm": "Delete provider {{key}}? This removes the entry from the pi config.",
+    "emptyProvidersHint": "No providers yet. Configure {{path}} first, or use the add button in the top right.",
+    "form": {
+      "addHeader": "Add",
+      "addTitle": "Add pi Provider",
+      "editTitle": "Edit pi Provider",
+      "key": "Provider Name",
+      "keyRequired": "Please enter a key",
+      "keyExists": "This key already exists",
+      "baseUrl": "base url",
+      "apiKey": "API Key",
+      "apiKeyPlaceholder": "sk-...",
+      "api": "API Type",
+      "compat": "Compatibility",
+      "compatAuto": "Auto",
+      "compatSupported": "Supported",
+      "compatUnsupported": "Unsupported",
+      "compatPreserved": "Preserve disk value",
+      "compatHints": {
+        "supportsDeveloperRole": "OpenAI-compatible APIs: allow instructions to use the developer role. Unsupported uses system; Auto delegates to pi. Model-level settings can override this.",
+        "supportsUsageInStreaming": "Chat Completions: request stream_options.include_usage. Unsupported omits it and may lose usage statistics, but does not prevent the server from returning usage.",
+        "supportsReasoningEffort": "Chat Completions: send reasoning_effort or the applicable effort parameter. Unsupported may affect effort levels; it is not a universal thinking toggle.",
+        "supportsStore": "Chat Completions: Supported sends store:false. Unsupported omits store and does not guarantee that the server will not retain data.",
+        "supportsFinishReason": "Chat Completions: require finish_reason in the stream. Unsupported lets pi infer the ending and may hide truncation; Auto usually retains this check.",
+        "maxTokensField": "Chat Completions: field name for the output token limit. Some relays prefer max_tokens, but not all models accept it. Auto delegates to pi."
+      },
+      "authHeader": "Use Auth Header",
+      "headers": "Headers",
+      "extraJson": "Extra JSON",
+      "extraMustBeObject": "Extra config must be a JSON object"
+    },
+    "prompt": {
+      "missing": "File does not exist",
+      "createHint": "{{name}} will be created on first save"
+    },
+    "model": {
+      "add": "Add model",
+      "addIdLabel": "New model ID",
+      "alreadyExists": "This model already exists",
+      "collapse": "Collapse",
+      "contextWindow": "Context window",
+      "defaultsSection": "Defaults",
+      "delete": "Delete model",
+      "deleteConfirmText": "Delete model {{id}}?",
+      "expand": "Expand",
+      "extraJson": "Extra JSON",
+      "fetch": "Fetch models",
+      "fetchEmpty": "No models returned",
+      "fetchFailed": "Failed to fetch models",
+      "fetchUnsupported": "This API type does not support listing models",
+      "fetching": "Fetching...",
+      "id": "Model ID",
+      "idRequired": "Please enter a model ID",
+      "imageInput": "Image input",
+      "maxTokens": "Max output",
+      "name": "Display name",
+      "piDefault": "pi default",
+      "reasoning": "Extended thinking",
+      "resetDefaults": "Reset to defaults",
+      "section": "Model config",
+      "thinkingLevels": "Thinking levels",
+      "thinkingLevelsHint": "Leave empty if the model has no thinking levels",
+      "displayName": "Display name",
+      "displayNameFallback": "Empty = follow model id"
+    },
+    "test": {
+      "literalNote": "This model was written as a literal without a live request",
+      "run": "Test this model",
+      "success": "{{model}} test succeeded · {{ms}}ms"
+    },
+    "headerTemplates": {
+      "apply": "One-click fill",
+      "name": "Header name",
+      "value": "Value",
+      "replaceTitle": "Replace all headers",
+      "replaceMessage": "All current headers will be replaced. Save the provider to apply the change.",
+      "errors": {
+        "nameEmpty": "Template name cannot be empty",
+        "nameDuplicate": "Template name repeats another template (case-insensitive)",
+        "headerNameInvalid": "Row {{row}} is not a valid Key: Value line or has an invalid header name",
+        "headerValueInvalid": "Row {{row}} contains an illegal control character, command or dynamic placeholder",
+        "headerDuplicate": "Row {{row}} repeats an earlier header name (case-insensitive)",
+        "headerForbidden": "Row {{row}} is a credential or connection-control header, which templates cannot contain",
+        "generic": "Saving the template failed; check the name and header values"
+      },
+      "manage": "Manage templates",
+      "manageTitle": "Custom templates",
+      "manageHint": "Templates live in the K Switch data directory and can be reused across pi providers. Applying copies into the current draft only; the provider is written on save.",
+      "new": "New template",
+      "copy": "Duplicate",
+      "empty": "No custom templates yet",
+      "saveAsCurrent": "Save current headers as template",
+      "nameLabel": "Template name",
+      "paste": "Paste headers",
+      "pastePlaceholder": "Key: Value (one per line, # starts a comment)",
+      "pasteApply": "Parse and add",
+      "broken": "The template file cannot be read, saving is disabled: {{reason}}",
+      "itemCount": "{{count}} items",
+      "deleteTitle": "Delete template",
+      "deleteMessage": "The custom template \"{{name}}\" will be deleted; headers already applied to providers do not change."
+    }
+  },
+  "layeredConfig": {
+    "commonSection": "Common Config",
+    "effectiveSection": "Effective Config",
+    "exitDirtyDiscard": "Discard changes",
+    "exitDirtyKeep": "Keep editing",
+    "exitDirtyTitle": "Discard unsaved changes?",
+    "routingSection": "Provider Configuration",
+    "routingSubpage": "Provider Configuration"
   }
 }

@@ -22,8 +22,9 @@ import {
 import { normalizeTomlText } from "@/utils/textNormalization";
 import { parseSmartMcpJson } from "@/utils/formatters";
 import { useMcpValidation } from "./useMcpValidation";
-import { useUpsertMcpServer } from "@/hooks/useMcp";
+import { useUpsertMcpServer, useToggleMcpInstance } from "@/hooks/useMcp";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 interface McpFormModalProps {
   editingId?: string;
@@ -33,6 +34,8 @@ interface McpFormModalProps {
   existingIds?: string[];
   defaultFormat?: "json" | "toml";
   defaultEnabledApps?: AppId[];
+  /** ADR-0013：磁盘行来源的既有实例清单；保存时被取消勾选的实例从对应应用移除 */
+  previousInstanceApps?: AppId[];
 }
 
 const McpFormModal: React.FC<McpFormModalProps> = ({
@@ -43,12 +46,14 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
   existingIds = [],
   defaultFormat = "json",
   defaultEnabledApps = ["claude", "codex", "gemini"],
+  previousInstanceApps,
 }) => {
   const { t } = useTranslation();
   const { formatTomlError, validateTomlConfig, validateJsonConfig } =
     useMcpValidation();
 
   const upsertMutation = useUpsertMcpServer();
+  const toggleInstanceMutation = useToggleMcpInstance();
 
   const [formId, setFormId] = useState(
     () => editingId || initialData?.id || "",
@@ -68,6 +73,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
     opencode: boolean;
     openclaw: boolean;
     hermes: boolean;
+    pi: boolean;
   }>(() => {
     if (initialData?.apps) {
       return { ...initialData.apps };
@@ -79,6 +85,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
       opencode: defaultEnabledApps.includes("opencode"),
       openclaw: defaultEnabledApps.includes("openclaw"),
       hermes: defaultEnabledApps.includes("hermes"),
+      pi: false,
     };
   });
 
@@ -116,6 +123,14 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [idError, setIdError] = useState("");
   const [isDarkMode, setIsDarkMode] = useState(false);
+
+  // 095：粘贴 mcpServers 多服务器包装时的待导入清单；null 表示无待确认批次
+  const [pendingMulti, setPendingMulti] = useState<Array<{
+    id: string;
+    config: any;
+  }> | null>(null);
+  // 粘贴前一次可回退的配置文本（取消批量导入时还原）
+  const lastStableConfigRef = React.useRef(formConfig);
 
   useEffect(() => {
     setIsDarkMode(document.documentElement.classList.contains("dark"));
@@ -219,6 +234,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
 
   const handleConfigChange = (value: string) => {
     const nextValue = useToml ? normalizeTomlText(value) : value;
+    lastStableConfigRef.current = formConfig;
     setFormConfig(nextValue);
 
     if (useToml) {
@@ -237,6 +253,20 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
     } else {
       try {
         const result = parseSmartMcpJson(value);
+
+        // mcpServers 整份包装：空清单报错，多服务器进入批量确认，编辑模式拒绝
+        if (result.multi) {
+          if (result.multi.length === 0) {
+            setConfigError(t("mcp.smartImport.empty"));
+          } else if (isEditing) {
+            setConfigError(t("mcp.smartImport.editSingleOnly"));
+          } else {
+            setConfigError("");
+            setPendingMulti(result.multi);
+          }
+          return;
+        }
+
         const configJson = JSON.stringify(result.config);
         const validationErr = validateJsonConfig(configJson);
 
@@ -330,6 +360,22 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
       } else {
         try {
           const result = parseSmartMcpJson(formConfig);
+          // 提交时仍是多服务器包装：非编辑态重新弹批量确认，编辑态报错
+          if (result.multi) {
+            if (result.multi.length === 0) {
+              setConfigError(t("mcp.smartImport.empty"));
+            } else if (isEditing) {
+              setConfigError(t("mcp.smartImport.editSingleOnly"));
+            } else {
+              setPendingMulti(result.multi);
+            }
+            return;
+          }
+          if (!result.config || typeof result.config !== "object") {
+            setConfigError(t("mcp.error.jsonInvalid"));
+            toast.error(t("mcp.error.jsonInvalid"), { duration: 4000 });
+            return;
+          }
           serverSpec = result.config as McpServerSpec;
         } catch (e: any) {
           const errorMessage = e?.message || String(e);
@@ -397,6 +443,21 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
       }
 
       await upsertMutation.mutateAsync(entry);
+
+      // ADR-0013：磁盘行编辑——保存后移除被取消勾选的既有实例（既有通道冪等）
+      if (previousInstanceApps?.length) {
+        for (const app of previousInstanceApps) {
+          if (!(enabledApps as Record<string, boolean>)[app]) {
+            await toggleInstanceMutation.mutateAsync({
+              app,
+              name: trimmedId,
+              enabled: false,
+              spec: entry.server as Record<string, unknown>,
+            });
+          }
+        }
+      }
+
       toast.success(t("common.success"), { closeButton: true });
       await onSave();
     } catch (error: any) {
@@ -411,6 +472,82 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
 
   const getFormTitle = () => {
     return isEditing ? t("mcp.editServer") : t("mcp.addServer");
+  };
+
+  // 095：批量导入单个 spec 的可用性检查（全量预检，任一不合格即整体不导入）
+  const specErrorKey = (spec: any): string | null => {
+    const hasCommand =
+      typeof spec?.command === "string" && spec.command.trim().length > 0;
+    const hasUrl = typeof spec?.url === "string" && spec.url.trim().length > 0;
+    if (spec?.type === "stdio" && !hasCommand) {
+      return t("mcp.error.commandRequired");
+    }
+    if ((spec?.type === "http" || spec?.type === "sse") && !hasUrl) {
+      return t("mcp.wizard.urlRequired");
+    }
+    if (!hasCommand && !hasUrl) {
+      return t("mcp.smartImport.invalidSpec");
+    }
+    return null;
+  };
+
+  const confirmMultiImport = async () => {
+    const batch = pendingMulti;
+    if (!batch) return;
+
+    for (const item of batch) {
+      const err = specErrorKey(item.config);
+      if (err) {
+        toast.error(`${item.id}: ${err}`, { duration: 5000 });
+        return;
+      }
+    }
+
+    // 批次内唯一 id：既有记录 + 表单已填标题 + 本批次已用名
+    const usedIds = [...existingIds];
+    if (formId.trim()) usedIds.push(formId.trim());
+    const uniqueForBatch = (base: string): string => {
+      let candidate = base.trim() || "mcp-server";
+      let i = 1;
+      while (usedIds.includes(candidate)) {
+        candidate = `${base}-${i}`;
+        i++;
+      }
+      usedIds.push(candidate);
+      return candidate;
+    };
+
+    setSaving(true);
+    try {
+      for (const item of batch) {
+        await upsertMutation.mutateAsync({
+          id: uniqueForBatch(item.id),
+          name: item.id,
+          server: item.config as McpServerSpec,
+          apps: enabledApps,
+        });
+      }
+      toast.success(
+        t("mcp.unifiedPanel.importSuccess", { count: batch.length }),
+        { closeButton: true },
+      );
+      setPendingMulti(null);
+      await onSave();
+    } catch (error: any) {
+      const detail = extractErrorMessage(error);
+      const mapped = translateMcpBackendError(detail, t);
+      toast.error(mapped || detail || t("mcp.error.saveFailed"), {
+        duration: 4000,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const cancelMultiImport = () => {
+    setPendingMulti(null);
+    setFormConfig(lastStableConfigRef.current);
+    setConfigError("");
   };
 
   return (
@@ -721,6 +858,21 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
         onApply={handleWizardApply}
         initialTitle={formId}
         initialServer={wizardInitialSpec}
+      />
+
+      {/* 095：多服务器批量导入确认 */}
+      <ConfirmDialog
+        isOpen={pendingMulti !== null}
+        variant="info"
+        zIndex="top"
+        title={t("mcp.smartImport.detected", {
+          count: pendingMulti?.length ?? 0,
+        })}
+        message={t("mcp.smartImport.message", {
+          count: pendingMulti?.length ?? 0,
+        })}
+        onConfirm={() => void confirmMultiImport()}
+        onCancel={cancelMultiImport}
       />
     </>
   );

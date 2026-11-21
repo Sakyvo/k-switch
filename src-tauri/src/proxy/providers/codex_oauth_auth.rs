@@ -189,6 +189,9 @@ struct CodexAccountData {
     pub refresh_token: String,
     /// 认证时间戳（秒）
     pub authenticated_at: i64,
+    /// Refresh 失败后保留账号，但要求用户重新登录。
+    #[serde(default, alias = "needsRelogin")]
+    pub needs_relogin: bool,
 }
 
 /// 公开的账号信息（返回给前端，复用 GitHubAccount 结构）
@@ -204,6 +207,7 @@ impl From<&CodexAccountData> for GitHubAccount {
             avatar_url: None,
             authenticated_at: data.authenticated_at,
             github_domain: "github.com".to_string(),
+            needs_relogin: data.needs_relogin,
         }
     }
 }
@@ -217,6 +221,13 @@ struct CodexOAuthStore {
     accounts: HashMap<String, CodexAccountData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     default_account_id: Option<String>,
+    #[serde(
+        default,
+        rename = "migrationOrigin",
+        alias = "migration_origin",
+        skip_serializing_if = "Option::is_none"
+    )]
+    migration_origin: Option<String>,
 }
 
 /// Codex OAuth 认证管理器（多账号）
@@ -230,7 +241,10 @@ pub struct CodexOAuthManager {
     /// 进行中的 Device Code 流程：device_auth_id -> {user_code, expires_at_ms}
     /// 过期条目会在 start_device_flow 时被清理，防止放弃的登录流程导致无界增长
     pending_device_codes: Arc<RwLock<HashMap<String, PendingDeviceCode>>>,
+    /// OAuth 存储的迁移来源（不参与网络请求）。
+    migration_origin: Arc<RwLock<Option<String>>>,
     http_client: Client,
+    oauth_token_url: String,
     storage_path: PathBuf,
 }
 
@@ -244,7 +258,9 @@ impl CodexOAuthManager {
             access_tokens: Arc::new(RwLock::new(HashMap::new())),
             refresh_locks: Arc::new(RwLock::new(HashMap::new())),
             pending_device_codes: Arc::new(RwLock::new(HashMap::new())),
+            migration_origin: Arc::new(RwLock::new(None)),
             http_client: Client::new(),
+            oauth_token_url: OAUTH_TOKEN_URL.to_string(),
             storage_path,
         };
 
@@ -433,7 +449,7 @@ impl CodexOAuthManager {
     ) -> Result<OAuthTokenResponse, CodexOAuthError> {
         let response = self
             .http_client
-            .post(OAUTH_TOKEN_URL)
+            .post(&self.oauth_token_url)
             .header("Content-Type", "application/x-www-form-urlencoded")
             .header("User-Agent", CODEX_USER_AGENT)
             .form(&[
@@ -467,7 +483,7 @@ impl CodexOAuthManager {
     ) -> Result<OAuthTokenResponse, CodexOAuthError> {
         let response = self
             .http_client
-            .post(OAUTH_TOKEN_URL)
+            .post(&self.oauth_token_url)
             .header("Content-Type", "application/x-www-form-urlencoded")
             .header("User-Agent", CODEX_USER_AGENT)
             .form(&[
@@ -537,7 +553,14 @@ impl CodexOAuthManager {
                 .ok_or_else(|| CodexOAuthError::AccountNotFound(account_id.to_string()))?
         };
 
-        let new_tokens = self.refresh_with_token(&refresh_token).await?;
+        let new_tokens = match self.refresh_with_token(&refresh_token).await {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                self.set_account_needs_relogin(account_id, true).await;
+                return Err(error);
+            }
+        };
+        self.set_account_needs_relogin(account_id, false).await;
 
         // 如果服务端返回了新的 refresh_token，更新存储
         if let Some(new_refresh) = new_tokens.refresh_token.clone() {
@@ -662,6 +685,10 @@ impl CodexOAuthManager {
             let mut pending = self.pending_device_codes.write().await;
             pending.clear();
         }
+        {
+            let mut migration_origin = self.migration_origin.write().await;
+            *migration_origin = None;
+        }
 
         if self.storage_path.exists() {
             std::fs::remove_file(&self.storage_path)?;
@@ -679,6 +706,7 @@ impl CodexOAuthManager {
     pub async fn get_status(&self) -> CodexOAuthStatus {
         let accounts_map = self.accounts.read().await.clone();
         let default_id = self.resolve_default_account_id().await;
+        let migration_origin = self.migration_origin.read().await.clone();
         let account_list = Self::sorted_accounts(&accounts_map, default_id.as_deref());
         let authenticated = !account_list.is_empty();
         let username = default_id
@@ -692,6 +720,7 @@ impl CodexOAuthManager {
             default_account_id: default_id,
             authenticated,
             username,
+            migration_origin,
         }
     }
 
@@ -710,6 +739,7 @@ impl CodexOAuthManager {
             email,
             refresh_token,
             authenticated_at: now,
+            needs_relogin: false,
         };
 
         let account = GitHubAccount::from(&data);
@@ -786,6 +816,26 @@ impl CodexOAuthManager {
         )
     }
 
+    async fn set_account_needs_relogin(&self, account_id: &str, value: bool) {
+        let changed = {
+            let mut accounts = self.accounts.write().await;
+            let Some(account) = accounts.get_mut(account_id) else {
+                return;
+            };
+            if account.needs_relogin == value {
+                false
+            } else {
+                account.needs_relogin = value;
+                true
+            }
+        };
+        if changed {
+            if let Err(error) = self.save_to_disk().await {
+                log::warn!("[CodexOAuth] Failed to persist account re-login state: {error}");
+            }
+        }
+    }
+
     fn write_store_atomic(&self, content: &str) -> Result<(), CodexOAuthError> {
         if let Some(parent) = self.storage_path.parent() {
             fs::create_dir_all(parent)?;
@@ -850,6 +900,10 @@ impl CodexOAuthManager {
         let store: CodexOAuthStore = serde_json::from_str(&content)
             .map_err(|e| CodexOAuthError::ParseError(e.to_string()))?;
 
+        if let Ok(mut migration_origin) = self.migration_origin.try_write() {
+            *migration_origin = store.migration_origin.clone();
+        }
+
         if let Ok(mut accounts) = self.accounts.try_write() {
             *accounts = store.accounts;
             log::info!("[CodexOAuth] 从磁盘加载 {} 个账号", accounts.len());
@@ -869,11 +923,13 @@ impl CodexOAuthManager {
     async fn save_to_disk(&self) -> Result<(), CodexOAuthError> {
         let accounts = self.accounts.read().await.clone();
         let default = self.resolve_default_account_id().await;
+        let migration_origin = self.migration_origin.read().await.clone();
 
         let store = CodexOAuthStore {
             version: 1,
             accounts,
             default_account_id: default,
+            migration_origin,
         };
 
         let content = serde_json::to_string_pretty(&store)
@@ -897,6 +953,8 @@ pub struct CodexOAuthStatus {
     pub default_account_id: Option<String>,
     pub authenticated: bool,
     pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migration_origin: Option<String>,
 }
 
 // ==================== 工具函数 ====================
@@ -975,6 +1033,17 @@ fn extract_identity_from_tokens(tokens: &OAuthTokenResponse) -> (Option<String>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{http::StatusCode, Router};
+
+    async fn spawn_unauthorized_server() -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().fallback(|| async { StatusCode::UNAUTHORIZED });
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        (format!("http://{address}/oauth/token"), server)
+    }
 
     #[test]
     fn test_parse_interval_number() {
@@ -1129,5 +1198,154 @@ mod tests {
         let accounts = manager.list_accounts().await;
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0].id, "acc-456");
+    }
+
+    #[tokio::test]
+    async fn migrated_store_exposes_and_persists_account_relogin_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().to_path_buf();
+        let accounts = HashMap::from([
+            (
+                "acc-a".to_string(),
+                CodexAccountData {
+                    account_id: "acc-a".to_string(),
+                    email: Some("a@example.com".to_string()),
+                    refresh_token: "REFRESH_SENTINEL_A".to_string(),
+                    authenticated_at: 1,
+                    needs_relogin: false,
+                },
+            ),
+            (
+                "acc-b".to_string(),
+                CodexAccountData {
+                    account_id: "acc-b".to_string(),
+                    email: Some("b@example.com".to_string()),
+                    refresh_token: "REFRESH_SENTINEL_B".to_string(),
+                    authenticated_at: 2,
+                    needs_relogin: false,
+                },
+            ),
+        ]);
+        let store = CodexOAuthStore {
+            version: 1,
+            accounts,
+            default_account_id: Some("acc-b".to_string()),
+            migration_origin: Some("official-cc-switch".to_string()),
+        };
+        std::fs::write(
+            path.join("codex_oauth_auth.json"),
+            serde_json::to_vec_pretty(&store).unwrap(),
+        )
+        .unwrap();
+
+        let manager = CodexOAuthManager::new(path.clone());
+        let initial = manager.get_status().await;
+        assert_eq!(
+            initial.migration_origin.as_deref(),
+            Some("official-cc-switch")
+        );
+        assert!(initial
+            .accounts
+            .iter()
+            .all(|account| !account.needs_relogin));
+
+        manager.set_account_needs_relogin("acc-a", true).await;
+        drop(manager);
+
+        let reloaded = CodexOAuthManager::new(path);
+        let status = reloaded.get_status().await;
+        assert!(
+            status
+                .accounts
+                .iter()
+                .find(|account| account.id == "acc-a")
+                .unwrap()
+                .needs_relogin
+        );
+        assert!(
+            !status
+                .accounts
+                .iter()
+                .find(|account| account.id == "acc-b")
+                .unwrap()
+                .needs_relogin
+        );
+
+        reloaded.clear_auth().await.unwrap();
+        assert!(reloaded.get_status().await.migration_origin.is_none());
+    }
+
+    #[tokio::test]
+    async fn refresh_failure_marks_only_target_account_and_keeps_all_accounts() {
+        let (token_url, server) = spawn_unauthorized_server().await;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().to_path_buf();
+        let mut manager = CodexOAuthManager::new(path.clone());
+        manager.oauth_token_url = token_url;
+
+        manager
+            .add_account_internal(
+                "acc-a".to_string(),
+                "REFRESH_SENTINEL_A".to_string(),
+                Some("a@example.com".to_string()),
+            )
+            .await
+            .unwrap();
+        manager
+            .add_account_internal(
+                "acc-b".to_string(),
+                "REFRESH_SENTINEL_B".to_string(),
+                Some("b@example.com".to_string()),
+            )
+            .await
+            .unwrap();
+
+        let error = manager
+            .get_valid_token_for_account("acc-a")
+            .await
+            .unwrap_err();
+        assert!(matches!(error, CodexOAuthError::RefreshTokenInvalid));
+
+        let status = manager.get_status().await;
+        assert_eq!(status.accounts.len(), 2);
+        assert!(
+            status
+                .accounts
+                .iter()
+                .find(|account| account.id == "acc-a")
+                .unwrap()
+                .needs_relogin
+        );
+        assert!(
+            !status
+                .accounts
+                .iter()
+                .find(|account| account.id == "acc-b")
+                .unwrap()
+                .needs_relogin
+        );
+
+        drop(manager);
+        let reloaded = CodexOAuthManager::new(path);
+        let reloaded_status = reloaded.get_status().await;
+        assert_eq!(reloaded_status.accounts.len(), 2);
+        assert!(
+            reloaded_status
+                .accounts
+                .iter()
+                .find(|account| account.id == "acc-a")
+                .unwrap()
+                .needs_relogin
+        );
+        assert!(
+            !reloaded_status
+                .accounts
+                .iter()
+                .find(|account| account.id == "acc-b")
+                .unwrap()
+                .needs_relogin
+        );
+
+        server.abort();
     }
 }

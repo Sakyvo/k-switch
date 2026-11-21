@@ -307,8 +307,6 @@ mod tests {
                 provider_type: Some("github_copilot".to_string()),
                 ..Default::default()
             }),
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         };
         assert!(is_copilot_provider(&typed_provider));
@@ -327,8 +325,6 @@ mod tests {
             sort_index: None,
             notes: None,
             meta: None,
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         };
         assert!(is_copilot_provider(&url_provider));
@@ -350,8 +346,6 @@ mod tests {
                 is_full_url: Some(true),
                 ..Default::default()
             }),
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         };
 

@@ -64,6 +64,14 @@ module.exports = {
           100: "#fee2e2",
           500: "#ef4444",
         },
+        /* 125 Kaiserreich 点缀红 #E00000 (非 destructive 报错红,仅警示/提示/强调类) */
+        kaiser: {
+          300: "#ff6b6b",
+          400: "#f53939",
+          500: "#e00000",
+          600: "#b80000",
+          700: "#8f0000",
+        },
         amber: {
           100: "#fef3c7",
           500: "#f59e0b",
@@ -170,4 +178,3 @@ module.exports = {
   },
   plugins: [],
 };
-

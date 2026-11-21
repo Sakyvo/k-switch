@@ -75,3 +75,112 @@ export async function extractCommonConfigSnippet(
 
   return invoke<string>("extract_common_config_snippet", args);
 }
+
+// ========== 分层配置 ==========
+
+/** 合并结果中某一条目的来源层 */
+export type ConfigSource = "routing" | "common" | "localRouteOverlay";
+
+export interface ProvenanceEntry {
+  path: string;
+  source: ConfigSource;
+}
+
+export interface LayeredConfig {
+  routing: Record<string, unknown>;
+  common: Record<string, unknown>;
+  merged: Record<string, unknown>;
+  provenance: ProvenanceEntry[];
+}
+
+/**
+ * 合成有效配置，并返回每个条目的来源层。
+ *
+ * `common` 省略表示使用 `default`：由后端直接读取该 Harness 的磁盘实时视图，
+ * 前端不持有磁盘镜像。
+ */
+export async function composeLayeredConfig(
+  app: Exclude<AppType, "omo" | "omo_slim">,
+  routing: Record<string, unknown>,
+  common?: Record<string, unknown>,
+): Promise<LayeredConfig> {
+  return invoke<LayeredConfig>("compose_provider_layered_config", {
+    app,
+    routing,
+    common,
+  });
+}
+
+export interface EffectiveLine {
+  source: ConfigSource | null;
+}
+
+export interface EffectiveFile {
+  label: string;
+  language: "json" | "toml" | "env";
+  content: string;
+  missing: boolean;
+  lines: EffectiveLine[];
+}
+
+/** 渲染该应用将写入 Harness 的全部有效配置文件（规范化原生文本，凭据已脱敏，附行来源）。 */
+export async function effectiveFiles(
+  app: Exclude<AppType, "omo" | "omo_slim">,
+  routing: Record<string, unknown>,
+  common?: Record<string, unknown>,
+): Promise<EffectiveFile[]> {
+  return invoke<EffectiveFile[]>("effective_files", {
+    app,
+    routing,
+    common,
+  });
+}
+
+/** 读取 `default` 通用配置（磁盘实时视图，已剥离路由字段） */
+export async function readDefaultCommonConfig(
+  app: Exclude<AppType, "omo" | "omo_slim">,
+): Promise<Record<string, unknown>> {
+  return invoke("read_default_common_config", { app });
+}
+
+/** 保存 `default` 通用配置：只原子改写磁盘上的通用部分 */
+export async function saveDefaultCommonConfig(
+  app: Exclude<AppType, "omo" | "omo_slim">,
+  common: Record<string, unknown>,
+): Promise<void> {
+  await invoke("save_default_common_config", { app, common });
+}
+
+export interface SplitConfigText {
+  routing: Record<string, unknown>;
+  common: Record<string, unknown>;
+  routingText: string;
+  commonText: string;
+}
+
+/** 把一份完整配置文本拆成路由与通用两段（解析在后端） */
+export async function splitProviderConfigText(
+  app: Exclude<AppType, "omo" | "omo_slim">,
+  text: string,
+): Promise<SplitConfigText> {
+  return invoke("split_provider_config_text", { app, text });
+}
+
+/** 把两段文本合回一份完整配置文本 */
+export async function mergeProviderConfigText(
+  app: Exclude<AppType, "omo" | "omo_slim">,
+  routingText: string,
+  commonText: string,
+): Promise<string> {
+  return invoke("merge_provider_config_text", { app, routingText, commonText });
+}
+
+/** 校验结果里的一条问题，只含字段路径 */
+export interface ConfigIssue {
+  path: string;
+}
+
+export interface ValidationOutcome {
+  /** 必须拒绝保存 */
+  errors: ConfigIssue[];
+}

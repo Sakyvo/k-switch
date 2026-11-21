@@ -125,11 +125,9 @@ describe("useMcpValidation", () => {
       expect(validateJsonConfig("invalid")).toBe("mcp.error.jsonInvalid");
     });
 
-    it("rejects arrays of servers", () => {
+    it("不再拦截 mcpServers 整份包装（由解析层解包处理）", () => {
       const { validateJsonConfig } = getHookResult();
-      expect(validateJsonConfig('{"mcpServers": {}}')).toBe(
-        "mcp.error.singleServerObjectRequired",
-      );
+      expect(validateJsonConfig('{"mcpServers": {}}')).toBe("");
     });
 
     it("requires command for stdio type", () => {

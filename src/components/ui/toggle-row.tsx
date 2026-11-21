@@ -7,6 +7,8 @@ export interface ToggleRowProps {
   checked: boolean;
   onCheckedChange: (value: boolean) => void;
   disabled?: boolean;
+  /** 188：渲染在开关左侧的附加操作（如齿轮入口） */
+  action?: React.ReactNode;
 }
 
 export function ToggleRow({
@@ -16,6 +18,7 @@ export function ToggleRow({
   checked,
   onCheckedChange,
   disabled,
+  action,
 }: ToggleRowProps) {
   return (
     <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card/50 p-4 transition-colors hover:bg-muted/50">
@@ -30,12 +33,15 @@ export function ToggleRow({
           ) : null}
         </div>
       </div>
-      <Switch
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-        disabled={disabled}
-        aria-label={title}
-      />
+      <div className="flex items-center gap-2">
+        {action}
+        <Switch
+          checked={checked}
+          onCheckedChange={onCheckedChange}
+          disabled={disabled}
+          aria-label={title}
+        />
+      </div>
     </div>
   );
 }

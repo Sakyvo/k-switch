@@ -51,4 +51,9 @@ export const sessionsApi = {
       customConfig,
     });
   },
+
+  /** 只打开已存在的项目目录，不创建缺失目录。 */
+  async openProjectDirectory(path: string): Promise<boolean> {
+    return await invoke("open_session_project_dir", { path });
+  },
 };

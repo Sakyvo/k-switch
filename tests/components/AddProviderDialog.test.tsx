@@ -29,8 +29,10 @@ let mockFormValues: ProviderFormValues;
 vi.mock("@/components/providers/forms/ProviderForm", () => ({
   ProviderForm: ({
     onSubmit,
+    onDirtyChange,
   }: {
     onSubmit: (values: ProviderFormValues) => void;
+    onDirtyChange?: (isDirty: boolean) => void;
   }) => (
     <form
       id="provider-form"
@@ -38,7 +40,11 @@ vi.mock("@/components/providers/forms/ProviderForm", () => ({
         event.preventDefault();
         onSubmit(mockFormValues);
       }}
-    />
+    >
+      <button type="button" onClick={() => onDirtyChange?.(true)}>
+        mark-provider-dirty
+      </button>
+    </form>
   ),
 }));
 
@@ -57,6 +63,20 @@ describe("AddProviderDialog", () => {
         },
       },
     };
+  });
+
+  it("右上角 X 与取消共用关闭通道", () => {
+    const handleOpenChange = vi.fn();
+    render(
+      <AddProviderDialog
+        open
+        onOpenChange={handleOpenChange}
+        appId="claude"
+        onSubmit={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "common.close" }));
+    expect(handleOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("使用 ProviderForm 返回的自定义端点", async () => {
@@ -124,5 +144,67 @@ describe("AddProviderDialog", () => {
         lastUsed: undefined,
       },
     });
+  });
+
+  it("guards cancel, back, and Escape while the Claude provider draft is dirty", () => {
+    const handleOpenChange = vi.fn();
+    render(
+      <AddProviderDialog
+        open
+        onOpenChange={handleOpenChange}
+        appId="claude"
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "mark-provider-dirty" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(
+      screen.getByText("providerForm.unsavedExitTitle"),
+    ).toBeInTheDocument();
+    expect(handleOpenChange).not.toHaveBeenCalledWith(false);
+    fireEvent.click(
+      screen.getByRole("button", { name: "providerForm.continueEditing" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "" }));
+    expect(
+      screen.getByText("providerForm.unsavedExitTitle"),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "providerForm.continueEditing" }),
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(
+      screen.getByText("providerForm.unsavedExitTitle"),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "providerForm.discardChanges" }),
+    );
+    expect(handleOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("guards the same outer draft for Codex", () => {
+    const handleOpenChange = vi.fn();
+    render(
+      <AddProviderDialog
+        open
+        onOpenChange={handleOpenChange}
+        appId="codex"
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "mark-provider-dirty" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(
+      screen.getByText("providerForm.unsavedExitTitle"),
+    ).toBeInTheDocument();
+    expect(handleOpenChange).not.toHaveBeenCalled();
   });
 });

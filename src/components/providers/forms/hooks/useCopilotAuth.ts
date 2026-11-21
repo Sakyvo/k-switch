@@ -18,6 +18,7 @@ export function useCopilotAuth(githubDomain?: string) {
           expires_at: null,
           default_account_id: managedAuth.defaultAccountId,
           migration_error: managedAuth.migrationError,
+          migration_origin: managedAuth.migrationOrigin,
           accounts: managedAuth.accounts as GitHubAccount[],
         }
       : undefined,

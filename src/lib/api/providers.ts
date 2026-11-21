@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  CommonConfigProfile,
+  NewProviderCommonConfigPolicy,
   Provider,
   UniversalProvider,
   UniversalProvidersMap,
@@ -19,10 +21,6 @@ export interface ProviderSwitchEvent {
 
 export interface SwitchResult {
   warnings: string[];
-}
-
-export interface OpenTerminalOptions {
-  cwd?: string;
 }
 
 export interface ClaudeDesktopStatus {
@@ -47,12 +45,89 @@ export interface ClaudeDesktopDefaultRoute {
 }
 
 export const providersApi = {
+  async getCodexDefaultModel(): Promise<string> {
+    return await invoke("get_codex_default_model");
+  },
+
+  async setCodexDefaultModel(model: string): Promise<string> {
+    return await invoke("set_codex_default_model", { model });
+  },
+
   async getAll(appId: AppId): Promise<Record<string, Provider>> {
     return await invoke("get_providers", { app: appId });
   },
 
   async getCurrent(appId: AppId): Promise<string> {
     return await invoke("get_current_provider", { app: appId });
+  },
+
+  async getCommonConfigProfiles(
+    appId: AppId,
+    kind?: string,
+  ): Promise<CommonConfigProfile[]> {
+    return await invoke("get_common_config_profiles", { app: appId, kind });
+  },
+
+  async createCommonConfigProfile(
+    appId: AppId,
+    kind?: string,
+  ): Promise<CommonConfigProfile> {
+    return await invoke("create_common_config_profile", { app: appId, kind });
+  },
+
+  /** 列出档案；`default` 的内容取自磁盘实时视图 */
+  async listCommonConfigProfilesLive(
+    appId: AppId,
+    kind?: string,
+  ): Promise<CommonConfigProfile[]> {
+    return await invoke("list_common_config_profiles_live", {
+      app: appId,
+      kind,
+    });
+  },
+
+  /** 明确把一个档案应用到磁盘；失败时磁盘保持原样 */
+  async applyCommonConfigProfile(
+    appId: AppId,
+    profileId: string,
+  ): Promise<void> {
+    await invoke("apply_common_config_profile", { app: appId, profileId });
+  },
+
+  async saveCommonConfigProfile(
+    appId: AppId,
+    profile: Pick<CommonConfigProfile, "id" | "name" | "content">,
+  ): Promise<CommonConfigProfile> {
+    return await invoke("save_common_config_profile", {
+      app: appId,
+      ...profile,
+    });
+  },
+
+  async deleteCommonConfigProfile(appId: AppId, id: string): Promise<boolean> {
+    return await invoke("delete_common_config_profile", { app: appId, id });
+  },
+
+  async setCommonConfigProfile(
+    appId: AppId,
+    providerId: string,
+    profileId: string | null,
+  ): Promise<Provider> {
+    return await invoke("set_provider_common_config_profile", {
+      app: appId,
+      providerId,
+      profileId,
+    });
+  },
+
+  async getNewProviderCommonConfigPolicy(): Promise<NewProviderCommonConfigPolicy> {
+    return await invoke("get_new_provider_common_config_policy");
+  },
+
+  async saveNewProviderCommonConfigPolicy(
+    policy: NewProviderCommonConfigPolicy,
+  ): Promise<NewProviderCommonConfigPolicy> {
+    return await invoke("save_new_provider_common_config_policy", { policy });
   },
 
   async add(
@@ -132,19 +207,6 @@ export const providersApi = {
    * 任何提供商都可以打开终端，不受是否为当前激活提供商的限制
    * 终端会使用该提供商特定的 API 配置，不影响全局设置
    */
-  async openTerminal(
-    providerId: string,
-    appId: AppId,
-    options?: OpenTerminalOptions,
-  ): Promise<boolean> {
-    const { cwd } = options ?? {};
-    return await invoke("open_provider_terminal", {
-      providerId,
-      app: appId,
-      cwd,
-    });
-  },
-
   /**
    * 从 OpenCode live 配置导入供应商到数据库
    * OpenCode 特有功能：由于累加模式，用户可能已在 opencode.json 中配置供应商

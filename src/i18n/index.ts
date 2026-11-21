@@ -4,6 +4,7 @@ import { initReactI18next } from "react-i18next";
 import en from "./locales/en.json";
 import ja from "./locales/ja.json";
 import zh from "./locales/zh.json";
+import { LANGUAGE_STORAGE_KEY } from "@/config/liteIdentity";
 
 type Language = "zh" | "en" | "ja";
 
@@ -12,7 +13,7 @@ const DEFAULT_LANGUAGE: Language = "zh";
 const getInitialLanguage = (): Language => {
   if (typeof window !== "undefined") {
     try {
-      const stored = window.localStorage.getItem("language");
+      const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
       if (stored === "zh" || stored === "en" || stored === "ja") {
         return stored;
       }

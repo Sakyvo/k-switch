@@ -32,41 +32,74 @@ pub async fn get_settings() -> Result<crate::settings::AppSettings, String> {
 
 /// 保存设置
 #[tauri::command]
-pub async fn save_settings(settings: crate::settings::AppSettings) -> Result<bool, String> {
+pub async fn save_settings(
+    app: AppHandle,
+    settings: crate::settings::AppSettings,
+) -> Result<bool, String> {
     let existing = crate::settings::get_settings();
     let merged = merge_settings_for_save(settings, &existing);
-    crate::settings::update_settings(merged).map_err(|e| e.to_string())?;
+
+    // 校验自定义终端可执行文件：设置后该文件必须存在且后缀合法。
+    // 报错消息不含任何配置值语义，仅含路径与允许的后缀列表。
+    if let Some(ref exe) = merged.custom_terminal_exe {
+        if !exe.trim().is_empty() {
+            crate::settings::validate_custom_terminal_exe(exe)
+                .map_err(|error| error.to_string())?;
+        }
+    }
+
+    let previous_tray_preference = existing.tray_menu_on_left_click;
+    let next_tray_preference = merged.tray_menu_on_left_click;
+
+    if previous_tray_preference != next_tray_preference {
+        crate::tray::apply_tray_menu_on_left_click(&app, next_tray_preference)
+            .map_err(|error| error.to_string())?;
+    }
+
+    if let Err(error) = crate::settings::update_settings(merged) {
+        if previous_tray_preference != next_tray_preference {
+            let _ = crate::tray::apply_tray_menu_on_left_click(&app, previous_tray_preference);
+        }
+        return Err(error.to_string());
+    }
     Ok(true)
 }
 
 /// 重启应用程序（当 app_config_dir 变更后使用）
 #[tauri::command]
 pub async fn restart_app(app: AppHandle) -> Result<bool, String> {
+    if crate::commands::request_global_prompt_exit_confirmation(
+        &app,
+        crate::commands::GlobalPromptExitReason::App,
+    ) {
+        return Ok(false);
+    }
+
     crate::save_window_state_before_exit(&app);
 
-    // 在后台延迟重启，让函数有时间返回响应
+    // 在后台完成退出清理并延迟重启，让命令有时间返回响应。
     tauri::async_runtime::spawn(async move {
+        crate::cleanup_before_exit(&app).await;
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
         app.restart();
     });
     Ok(true)
 }
 
-/// 获取 app_config_dir 覆盖配置 (从 Store)
+/// 获取数据目录(ADR 0011:跟随程序位置,不可写时回退)
 #[tauri::command]
-pub async fn get_app_config_dir_override(app: AppHandle) -> Result<Option<String>, String> {
-    Ok(crate::app_store::refresh_app_config_dir_override(&app)
-        .map(|p| p.to_string_lossy().to_string()))
+pub async fn get_app_config_dir() -> Result<Option<String>, String> {
+    Ok(Some(
+        crate::config::get_app_config_dir()
+            .to_string_lossy()
+            .to_string(),
+    ))
 }
 
-/// 设置 app_config_dir 覆盖配置 (到 Store)
+/// 获取数据目录回退原因(未回退时为 null)
 #[tauri::command]
-pub async fn set_app_config_dir_override(
-    app: AppHandle,
-    path: Option<String>,
-) -> Result<bool, String> {
-    crate::app_store::set_app_config_dir_to_store(&app, path.as_deref())?;
-    Ok(true)
+pub async fn get_data_dir_fallback_reason() -> Result<Option<String>, String> {
+    Ok(crate::data_dir::resolve_data_dir().fallback_reason)
 }
 
 /// 设置开机自启

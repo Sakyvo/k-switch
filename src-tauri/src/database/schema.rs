@@ -34,9 +34,9 @@ impl Database {
                 created_at INTEGER,
                 sort_index INTEGER,
                 notes TEXT,
-                icon TEXT,
-                icon_color TEXT,
                 meta TEXT NOT NULL DEFAULT '{}',
+                common_config_profile_id TEXT,
+                provider_common_config_profile_id TEXT,
                 is_current BOOLEAN NOT NULL DEFAULT 0,
                 in_failover_queue BOOLEAN NOT NULL DEFAULT 0,
                 PRIMARY KEY (id, app_type)
@@ -124,7 +124,7 @@ impl Database {
         conn.execute("CREATE TABLE IF NOT EXISTS proxy_config (
             app_type TEXT PRIMARY KEY CHECK (app_type IN ('claude','codex','gemini')),
             proxy_enabled INTEGER NOT NULL DEFAULT 0, listen_address TEXT NOT NULL DEFAULT '127.0.0.1',
-            listen_port INTEGER NOT NULL DEFAULT 15721, enable_logging INTEGER NOT NULL DEFAULT 1,
+            listen_port INTEGER NOT NULL DEFAULT 15731, enable_logging INTEGER NOT NULL DEFAULT 1,
             enabled INTEGER NOT NULL DEFAULT 0, auto_failover_enabled INTEGER NOT NULL DEFAULT 0,
             max_retries INTEGER NOT NULL DEFAULT 3, streaming_first_byte_timeout INTEGER NOT NULL DEFAULT 60,
             streaming_idle_timeout INTEGER NOT NULL DEFAULT 120, non_streaming_timeout INTEGER NOT NULL DEFAULT 600,
@@ -180,54 +180,6 @@ impl Database {
             FOREIGN KEY (provider_id, app_type) REFERENCES providers(id, app_type) ON DELETE CASCADE
         )", []).map_err(|e| AppError::Database(e.to_string()))?;
 
-        // 10. Proxy Request Logs 表
-        conn.execute("CREATE TABLE IF NOT EXISTS proxy_request_logs (
-            request_id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, app_type TEXT NOT NULL, model TEXT NOT NULL,
-            request_model TEXT,
-            input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
-            cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
-            input_cost_usd TEXT NOT NULL DEFAULT '0', output_cost_usd TEXT NOT NULL DEFAULT '0',
-            cache_read_cost_usd TEXT NOT NULL DEFAULT '0', cache_creation_cost_usd TEXT NOT NULL DEFAULT '0',
-            total_cost_usd TEXT NOT NULL DEFAULT '0', latency_ms INTEGER NOT NULL, first_token_ms INTEGER,
-            duration_ms INTEGER, status_code INTEGER NOT NULL, error_message TEXT, session_id TEXT,
-            provider_type TEXT, is_streaming INTEGER NOT NULL DEFAULT 0,
-            cost_multiplier TEXT NOT NULL DEFAULT '1.0', created_at INTEGER NOT NULL,
-            data_source TEXT NOT NULL DEFAULT 'proxy'
-        )", []).map_err(|e| AppError::Database(e.to_string()))?;
-
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_request_logs_provider ON proxy_request_logs(provider_id, app_type)", [])
-            .map_err(|e| AppError::Database(e.to_string()))?;
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON proxy_request_logs(created_at)", [])
-            .map_err(|e| AppError::Database(e.to_string()))?;
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_request_logs_model ON proxy_request_logs(model)",
-            [],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_request_logs_session ON proxy_request_logs(session_id)",
-            [],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_request_logs_status ON proxy_request_logs(status_code)",
-            [],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-        Self::create_request_logs_usage_indexes_if_supported(conn)?;
-
-        // 11. Model Pricing 表
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS model_pricing (
-            model_id TEXT PRIMARY KEY, display_name TEXT NOT NULL,
-            input_cost_per_million TEXT NOT NULL, output_cost_per_million TEXT NOT NULL,
-            cache_read_cost_per_million TEXT NOT NULL DEFAULT '0',
-            cache_creation_cost_per_million TEXT NOT NULL DEFAULT '0'
-        )",
-            [],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-
         // 12. Stream Check Logs 表
         conn.execute("CREATE TABLE IF NOT EXISTS stream_check_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT, provider_id TEXT NOT NULL, provider_name TEXT NOT NULL,
@@ -254,38 +206,8 @@ impl Database {
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
 
-        // 17. Usage Daily Rollups 表 (日聚合统计)
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS usage_daily_rollups (
-                date TEXT NOT NULL,
-                app_type TEXT NOT NULL,
-                provider_id TEXT NOT NULL,
-                model TEXT NOT NULL,
-                request_count INTEGER NOT NULL DEFAULT 0,
-                success_count INTEGER NOT NULL DEFAULT 0,
-                input_tokens INTEGER NOT NULL DEFAULT 0,
-                output_tokens INTEGER NOT NULL DEFAULT 0,
-                cache_read_tokens INTEGER NOT NULL DEFAULT 0,
-                cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
-                total_cost_usd TEXT NOT NULL DEFAULT '0',
-                avg_latency_ms INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (date, app_type, provider_id, model)
-            )",
-            [],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-
-        // 18. Session Log Sync 表 (会话日志同步状态)
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS session_log_sync (
-                file_path TEXT PRIMARY KEY,
-                last_modified INTEGER NOT NULL,
-                last_line_offset INTEGER NOT NULL DEFAULT 0,
-                last_synced_at INTEGER NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+        Self::create_common_config_profiles_table(conn)?;
+        Self::seed_default_common_config_profiles(conn)?;
 
         // 尝试添加 live_takeover_active 列到 proxy_config 表
         let _ = conn.execute(
@@ -303,7 +225,7 @@ impl Database {
             [],
         );
         let _ = conn.execute(
-            "ALTER TABLE proxy_config ADD COLUMN listen_port INTEGER NOT NULL DEFAULT 15721",
+            "ALTER TABLE proxy_config ADD COLUMN listen_port INTEGER NOT NULL DEFAULT 15731",
             [],
         );
         let _ = conn.execute(
@@ -340,6 +262,7 @@ impl Database {
             "in_failover_queue",
             "BOOLEAN NOT NULL DEFAULT 0",
         )?;
+        Self::add_column_if_missing(conn, "providers", "common_config_profile_id", "TEXT")?;
 
         // 删除旧的 failover_queue 表（如果存在）
         let _ = conn.execute("DROP INDEX IF EXISTS idx_failover_queue_order", []);
@@ -430,6 +353,36 @@ impl Database {
                         log::info!("迁移数据库从 v9 到 v10（添加 Hermes Agent 支持）");
                         Self::migrate_v9_to_v10(conn)?;
                         Self::set_user_version(conn, 10)?;
+                    }
+                    10 => {
+                        log::info!("迁移数据库从 v10 到 v11（添加通用配置档案）");
+                        Self::migrate_v10_to_v11(conn)?;
+                        Self::set_user_version(conn, 11)?;
+                    }
+                    11 => {
+                        log::info!("迁移数据库从 v11 到 v12（分层配置迁移标记）");
+                        Self::migrate_v11_to_v12(conn)?;
+                        Self::set_user_version(conn, 12)?;
+                    }
+                    12 => {
+                        log::info!("迁移数据库从 v12 到 v13（通用配置档案分化全局/服务商）");
+                        Self::migrate_v12_to_v13(conn)?;
+                        Self::set_user_version(conn, 13)?;
+                    }
+                    13 => {
+                        log::info!("迁移数据库从 v13 到 v14（移除 token 使用统计表，ADR 0009）");
+                        Self::migrate_v13_to_v14(conn)?;
+                        Self::set_user_version(conn, 14)?;
+                    }
+                    14 => {
+                        log::info!("迁移数据库从 v14 到 v15（移除供应商 icon/icon_color 列）");
+                        Self::migrate_v14_to_v15(conn)?;
+                        Self::set_user_version(conn, 15)?;
+                    }
+                    15 => {
+                        log::info!("迁移数据库从 v15 到 v16（清除 meta 计费残留键）");
+                        Self::migrate_v15_to_v16(conn)?;
+                        Self::set_user_version(conn, 16)?;
                     }
                     _ => {
                         return Err(AppError::Database(format!(
@@ -554,7 +507,7 @@ impl Database {
                 conn,
                 "proxy_config",
                 "listen_port",
-                "INTEGER NOT NULL DEFAULT 15721",
+                "INTEGER NOT NULL DEFAULT 15731",
             )?;
             Self::add_column_if_missing(
                 conn,
@@ -750,7 +703,7 @@ impl Database {
         conn.execute("CREATE TABLE proxy_config_new (
             app_type TEXT PRIMARY KEY CHECK (app_type IN ('claude','codex','gemini')),
             proxy_enabled INTEGER NOT NULL DEFAULT 0, listen_address TEXT NOT NULL DEFAULT '127.0.0.1',
-            listen_port INTEGER NOT NULL DEFAULT 15721, enable_logging INTEGER NOT NULL DEFAULT 1,
+            listen_port INTEGER NOT NULL DEFAULT 15731, enable_logging INTEGER NOT NULL DEFAULT 1,
             enabled INTEGER NOT NULL DEFAULT 0, auto_failover_enabled INTEGER NOT NULL DEFAULT 0,
             max_retries INTEGER NOT NULL DEFAULT 3, streaming_first_byte_timeout INTEGER NOT NULL DEFAULT 60,
             streaming_idle_timeout INTEGER NOT NULL DEFAULT 120, non_streaming_timeout INTEGER NOT NULL DEFAULT 600,
@@ -1200,11 +1153,272 @@ impl Database {
         Ok(())
     }
 
+    fn migrate_v10_to_v11(conn: &Connection) -> Result<(), AppError> {
+        Self::create_common_config_profiles_table(conn)?;
+        Self::seed_default_common_config_profiles(conn)?;
+        Self::add_column_if_missing(conn, "providers", "common_config_profile_id", "TEXT")?;
+        Ok(())
+    }
+
+    /// v11 → v12：分层配置迁移的标记版本。
+    ///
+    /// 运行时 `migrate_legacy_common_config_usage_if_needed` 在启动阶段按需把
+    /// existing Lite 数据迁入分层模型。Schema 层不动表结构，仅留一个新版本号，
+    /// 供后续 `is_legacy_common_config_migrated` 标志与未知版本拒绝逻辑使用。
+    /// 这里只确保默认档案存在（兼容 v10→v11 未初始化的环境），不写入任何配置内容。
+    fn migrate_v11_to_v12(conn: &Connection) -> Result<(), AppError> {
+        Self::create_common_config_profiles_table(conn)?;
+        Self::seed_default_common_config_profiles(conn)?;
+        Ok(())
+    }
+
+    /// v12 -> v13：通用配置档案分化为「全局通用」与「服务商通用」。
+    /// - common_config_profiles 加 kind 列（global/provider），存量默认 global。
+    /// - 重建表以将 UNIQUE 约束从 (app_type, name) 扩展为 (app_type, kind, name)。
+    /// - providers 加 provider_common_config_profile_id 列（第二槽位）。
+    /// - 重建 default 唯一索引为 (app_type, kind)。
+    /// - 种子 codex-provider-default 服务商 default 档案。
+    fn migrate_v12_to_v13(conn: &Connection) -> Result<(), AppError> {
+        // 1. 重建 common_config_profiles 表（SQLite 不支持 ALTER CONSTRAINT）
+        // 真实 v12 表没有 kind 列：此时 SELECT 用字面量 'global'，存量全部归全局；
+        // 边界形态（新代码建表但版本停在 12，仅测试/开发机可达）保留原 kind 值，
+        // 避免 codex-provider-default 被降级为 global 后与 codex-default 冲突。
+        let kind_expr = if Self::has_column(conn, "common_config_profiles", "kind")? {
+            "kind"
+        } else {
+            "'global'"
+        };
+        let rebuild_sql = format!(
+            "CREATE TABLE IF NOT EXISTS common_config_profiles_new (
+                id TEXT PRIMARY KEY,
+                app_type TEXT NOT NULL CHECK (app_type IN ('claude', 'codex', 'gemini')),
+                name TEXT NOT NULL COLLATE NOCASE,
+                content TEXT NOT NULL,
+                is_default BOOLEAN NOT NULL DEFAULT 0,
+                kind TEXT NOT NULL DEFAULT 'global' CHECK (kind IN ('global', 'provider')),
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE (app_type, kind, name)
+            );
+            INSERT INTO common_config_profiles_new
+                (id, app_type, name, content, is_default, kind, created_at, updated_at)
+            SELECT id, app_type, name, content, is_default,
+                   {kind_expr}, created_at, updated_at
+            FROM common_config_profiles;
+            DROP TABLE common_config_profiles;
+            ALTER TABLE common_config_profiles_new RENAME TO common_config_profiles;"
+        );
+        conn.execute_batch(&rebuild_sql)
+            .map_err(|e| AppError::Database(format!("重建 common_config_profiles 表失败: {e}")))?;
+
+        // 2. 重建 default 唯一索引
+        conn.execute(
+            "DROP INDEX IF EXISTS idx_common_config_profiles_default",
+            [],
+        )
+        .map_err(|e| AppError::Database(format!("删除旧 default 索引失败: {e}")))?;
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_common_config_profiles_default
+             ON common_config_profiles(app_type, kind) WHERE is_default = 1",
+            [],
+        )
+        .map_err(|e| AppError::Database(format!("创建新 default 索引失败: {e}")))?;
+
+        // 3. providers 加第二槽位列
+        Self::add_column_if_missing(
+            conn,
+            "providers",
+            "provider_common_config_profile_id",
+            "TEXT",
+        )?;
+
+        // 4. 种子服务商 default
+        Self::seed_provider_default_common_config_profiles(conn)?;
+        Ok(())
+    }
+
+    /// v13 -> v14 迁移：删除 token 使用统计相关表（ADR 0009）。
+    ///
+    /// - DROP `proxy_request_logs`、`model_pricing`、`usage_daily_rollups`、`session_log_sync`。
+    fn migrate_v13_to_v14(conn: &Connection) -> Result<(), AppError> {
+        conn.execute("DROP TABLE IF EXISTS proxy_request_logs", [])
+            .map_err(|e| AppError::Database(format!("删除 proxy_request_logs 表失败: {e}")))?;
+        conn.execute("DROP TABLE IF EXISTS model_pricing", [])
+            .map_err(|e| AppError::Database(format!("删除 model_pricing 表失败: {e}")))?;
+        conn.execute("DROP TABLE IF EXISTS usage_daily_rollups", [])
+            .map_err(|e| AppError::Database(format!("删除 usage_daily_rollups 表失败: {e}")))?;
+        conn.execute("DROP TABLE IF EXISTS session_log_sync", [])
+            .map_err(|e| AppError::Database(format!("删除 session_log_sync 表失败: {e}")))?;
+        Ok(())
+    }
+
+    /// v14 -> v15：移除供应商 icon/icon_color 列（098：图标不再可存储，渲染时按 base url.推断）
+    fn migrate_v14_to_v15(conn: &Connection) -> Result<(), AppError> {
+        if Self::has_column(conn, "providers", "icon")? {
+            conn.execute("ALTER TABLE providers DROP COLUMN icon", [])
+                .map_err(|e| AppError::Database(format!("移除 providers.icon 失败: {e}")))?;
+        }
+        if Self::has_column(conn, "providers", "icon_color")? {
+            conn.execute("ALTER TABLE providers DROP COLUMN icon_color", [])
+                .map_err(|e| AppError::Database(format!("移除 providers.icon_color 失败: {e}")))?;
+        }
+        Ok(())
+    }
+
+    /// v15 -> v16：清除 providers.meta 中已下线的计费键（099：costMultiplier / pricingModelSource）
+    fn migrate_v15_to_v16(conn: &Connection) -> Result<(), AppError> {
+        let rows: Vec<(i64, String)> = {
+            let mut stmt = conn
+                .prepare("SELECT rowid, meta FROM providers")
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            let iter = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            iter.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| AppError::Database(e.to_string()))?
+        };
+        for (rowid, meta_text) in rows {
+            let Ok(mut meta) = serde_json::from_str::<serde_json::Value>(&meta_text) else {
+                continue;
+            };
+            let Some(obj) = meta.as_object_mut() else {
+                continue;
+            };
+            let had_a = obj.remove("costMultiplier");
+            let had_b = obj.remove("pricingModelSource");
+            let had_billing = had_a.is_some() || had_b.is_some();
+            if !had_billing {
+                continue;
+            }
+            let rewritten = serde_json::to_string(&meta)
+                .map_err(|e| AppError::Database(format!("重写 providers.meta 失败: {e}")))?;
+            conn.execute(
+                "UPDATE providers SET meta = ?1 WHERE rowid = ?2",
+                rusqlite::params![rewritten, rowid],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn create_common_config_profiles_table(conn: &Connection) -> Result<(), AppError> {
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS common_config_profiles (
+                id TEXT PRIMARY KEY,
+                app_type TEXT NOT NULL CHECK (app_type IN ('claude', 'codex', 'gemini')),
+                name TEXT NOT NULL COLLATE NOCASE,
+                content TEXT NOT NULL,
+                is_default BOOLEAN NOT NULL DEFAULT 0,
+                kind TEXT NOT NULL DEFAULT 'global' CHECK (kind IN ('global', 'provider')),
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE (app_type, kind, name)
+            )",
+            [],
+        )
+        .map_err(|error| {
+            AppError::Database(format!("创建 common_config_profiles 表失败: {error}"))
+        })?;
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_common_config_profiles_default
+             ON common_config_profiles(app_type, kind) WHERE is_default = 1",
+            [],
+        )
+        .map_err(|error| {
+            AppError::Database(format!(
+                "创建 common_config_profiles 默认档案索引失败: {error}"
+            ))
+        })?;
+        Ok(())
+    }
+
+    pub(crate) fn seed_default_common_config_profiles(conn: &Connection) -> Result<(), AppError> {
+        // schema 感知：启动时种子运行在迁移之前，旧库（≤v12）的表尚无 kind 列，
+        // 此时用旧列清单插入；新库/迁移后走带 kind 的清单。两条路径均幂等。
+        let has_kind = Self::has_column(conn, "common_config_profiles", "kind")?;
+        for (id, app_type, content, label) in [
+            (
+                "claude-default",
+                "claude",
+                r#"{"includeCoAuthoredBy":false}"#,
+                "Claude",
+            ),
+            ("codex-default", "codex", "", "Codex"),
+            ("gemini-default", "gemini", "{}", "Gemini"),
+        ] {
+            let result = if has_kind {
+                conn.execute(
+                    "INSERT OR IGNORE INTO common_config_profiles
+                     (id, app_type, name, content, is_default, kind, created_at, updated_at)
+                     VALUES (?1, ?2, 'default', ?3, 1, 'global', 0, 0)",
+                    rusqlite::params![id, app_type, content],
+                )
+            } else {
+                conn.execute(
+                    "INSERT OR IGNORE INTO common_config_profiles
+                     (id, app_type, name, content, is_default, created_at, updated_at)
+                     VALUES (?1, ?2, 'default', ?3, 1, 0, 0)",
+                    rusqlite::params![id, app_type, content],
+                )
+            };
+            result.map_err(|error| {
+                AppError::Database(format!("初始化 {label} default 通用配置档案失败: {error}"))
+            })?;
+        }
+        Self::seed_provider_default_common_config_profiles(conn)?;
+        Ok(())
+    }
+
+    /// 服务商通用 default 档案种子（仅 Codex）。内容为空——运行时从激活路由表实时提取。
+    /// 旧库（≤v12）无 kind 列时跳过：v13 迁移重建表后会补上该种子。
+    pub(crate) fn seed_provider_default_common_config_profiles(
+        conn: &Connection,
+    ) -> Result<(), AppError> {
+        if !Self::has_column(conn, "common_config_profiles", "kind")? {
+            return Ok(());
+        }
+        conn.execute(
+            "INSERT OR IGNORE INTO common_config_profiles
+             (id, app_type, name, content, is_default, kind, created_at, updated_at)
+             VALUES ('codex-provider-default', 'codex', 'default', '', 1, 'provider', 0, 0)",
+            [],
+        )
+        .map_err(|error| {
+            AppError::Database(format!(
+                "初始化 Codex 服务商 default 通用配置档案失败: {error}"
+            ))
+        })?;
+        Ok(())
+    }
+
     /// 插入默认模型定价数据
     /// 格式: (model_id, display_name, input, output, cache_read, cache_creation)
     /// 注意: model_id 使用短横线格式（如 claude-haiku-4-5），与 API 返回的模型名称标准化后一致
     fn seed_model_pricing(conn: &Connection) -> Result<(), AppError> {
         let pricing_data = [
+            // Claude 5.5 系列（目价：models.dev cost）
+            ("claude-opus-5-5", "Claude Opus 5.5", "4", "20", "0.20", "5"),
+            (
+                "claude-sonnet-5-5",
+                "Claude Sonnet 5.5",
+                "2",
+                "10",
+                "0.20",
+                "2.5",
+            ),
+            (
+                "claude-fable-5-1",
+                "Claude Fable 5.1",
+                "10",
+                "50",
+                "0.25",
+                "12.5",
+            ),
+            // GPT-6 系列
+            ("gpt-6-astra", "GPT-6 Astra", "10", "50", "1", "12.5"),
+            ("gpt-6-luna", "GPT-6 Luna", "0.1", "0.5", "0.01", "0.125"),
+            ("gpt-6-sol", "GPT-6 Sol", "2", "10", "0.2", "2.5"),
+            ("gpt-6.1-sol", "GPT-6.1 Sol", "2", "10", "0.1", "2.5"),
             // Claude 4.7 系列
             (
                 "claude-opus-4-7",
@@ -1887,17 +2101,6 @@ impl Database {
 
         log::info!("已插入 {} 条默认模型定价数据", pricing_data.len());
         Ok(())
-    }
-
-    /// 确保模型定价表具备默认数据
-    pub fn ensure_model_pricing_seeded(&self) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
-        Self::ensure_model_pricing_seeded_on_conn(&conn)
-    }
-
-    fn ensure_model_pricing_seeded_on_conn(conn: &Connection) -> Result<(), AppError> {
-        // 每次启动都执行 INSERT OR IGNORE，增量追加新模型，已有数据不覆盖
-        Self::seed_model_pricing(conn)
     }
 
     // --- 辅助方法 ---

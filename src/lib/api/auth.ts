@@ -10,6 +10,7 @@ export interface ManagedAuthAccount {
   authenticated_at: number;
   is_default: boolean;
   github_domain: string;
+  needs_relogin: boolean;
 }
 
 export interface ManagedAuthStatus {
@@ -17,6 +18,7 @@ export interface ManagedAuthStatus {
   authenticated: boolean;
   default_account_id: string | null;
   migration_error?: string | null;
+  migration_origin?: string | null;
   accounts: ManagedAuthAccount[];
 }
 

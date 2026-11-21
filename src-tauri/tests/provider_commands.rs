@@ -1,7 +1,7 @@
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-use cc_switch_lib::{
+use k_switch_lib::{
     get_codex_auth_path, get_codex_config_path, import_default_config_test_hook, read_json_file,
     switch_provider_test_hook, write_codex_live_atomic, AppError, AppType, McpApps, McpServer,
     MultiAppConfig, Provider, ProviderService,
@@ -15,7 +15,7 @@ use support::{
 };
 
 fn settings_path(home: &Path) -> PathBuf {
-    home.join(".cc-switch").join("settings.json")
+    home.join(".k-switch").join("settings.json")
 }
 
 #[test]
@@ -90,6 +90,61 @@ fn codex_startup_import_fresh_install_imports_once_and_syncs_current_setting() {
         !ProviderService::should_import_default_config_on_startup(&state, &AppType::Codex)
             .expect("re-check startup import eligibility"),
         "subsequent startup should skip once Codex already has providers"
+    );
+}
+
+#[test]
+fn importing_live_config_does_not_infer_a_legacy_common_profile() {
+    let _guard = test_mutex().lock().expect("acquire test mutex");
+    reset_test_fs();
+    let _home = ensure_test_home();
+
+    let auth = json!({"OPENAI_API_KEY": "synthetic-import-key"});
+    let config = r#"model_provider = "vendor"
+model = "gpt-5.6-sol"
+shared_flag = true
+
+[model_providers.vendor]
+name = "Vendor"
+base_url = "https://vendor.invalid/v1"
+wire_api = "responses"
+requires_openai_auth = true
+"#;
+    write_codex_live_atomic(&auth, Some(config)).expect("seed codex live config");
+
+    let state = create_test_state().expect("create test state");
+    import_default_config_test_hook(&state, AppType::Codex).expect("import codex live config");
+
+    let provider = state
+        .db
+        .get_provider_by_id("default", AppType::Codex.as_str())
+        .expect("read imported provider")
+        .expect("imported provider exists");
+    assert_eq!(
+        provider
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.common_config_profile_id.as_deref()),
+        None,
+        "live import has no source profile relationship"
+    );
+
+    let default_profile = ProviderService::list_common_config_profiles(&state, AppType::Codex)
+        .expect("list Codex profiles")
+        .into_iter()
+        .find(|profile| profile.id == "codex-default")
+        .expect("Codex default profile");
+    assert!(
+        default_profile.content.trim().is_empty(),
+        "importing live settings must not synthesize a legacy shared profile"
+    );
+    assert_eq!(
+        state
+            .db
+            .get_config_snippet(AppType::Codex.as_str())
+            .expect("read legacy snippet"),
+        None,
+        "the compatibility slot remains absent for a fresh import"
     );
 }
 
@@ -318,7 +373,7 @@ fn switch_provider_updates_claude_live_and_state() {
     reset_test_fs();
     let _home = ensure_test_home();
 
-    let settings_path = cc_switch_lib::get_claude_settings_path();
+    let settings_path = k_switch_lib::get_claude_settings_path();
     if let Some(parent) = settings_path.parent() {
         std::fs::create_dir_all(parent).expect("create claude settings dir");
     }
@@ -423,11 +478,11 @@ fn switch_provider_updates_claude_live_and_state() {
     // 验证数据已持久化到数据库
     let home_dir = std::env::var("HOME").expect("HOME should be set by ensure_test_home");
     let db_path = std::path::Path::new(&home_dir)
-        .join(".cc-switch")
-        .join("cc-switch.db");
+        .join(".k-switch")
+        .join("k-switch.db");
     assert!(
         db_path.exists(),
-        "switching provider should persist to cc-switch.db"
+        "switching provider should persist to k-switch.db"
     );
 
     // 验证当前供应商已更新

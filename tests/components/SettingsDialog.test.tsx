@@ -20,6 +20,10 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: tMock }),
 }));
 
+vi.mock("@/components/settings/NewProviderCommonConfigSettings", () => ({
+  NewProviderCommonConfigSettings: () => null,
+}));
+
 vi.mock("@/hooks/useProxyStatus", () => ({
   useProxyStatus: () => ({
     status: null,
@@ -41,17 +45,15 @@ interface SettingsMock {
   settings: any;
   isLoading: boolean;
   isSaving: boolean;
-  isPortable: boolean;
-  appConfigDir?: string;
+  dataDir: string | null;
+  dataDirFallbackReason: string | null;
   resolvedDirs: Record<string, string>;
   requiresRestart: boolean;
   updateSettings: ReturnType<typeof vi.fn>;
   updateDirectory: ReturnType<typeof vi.fn>;
-  updateAppConfigDir: ReturnType<typeof vi.fn>;
   browseDirectory: ReturnType<typeof vi.fn>;
-  browseAppConfigDir: ReturnType<typeof vi.fn>;
   resetDirectory: ReturnType<typeof vi.fn>;
-  resetAppConfigDir: ReturnType<typeof vi.fn>;
+  openAppConfigDir: ReturnType<typeof vi.fn>;
   saveSettings: ReturnType<typeof vi.fn>;
   autoSaveSettings: ReturnType<typeof vi.fn>;
   resetSettings: ReturnType<typeof vi.fn>;
@@ -70,20 +72,19 @@ const createSettingsMock = (overrides: Partial<SettingsMock> = {}) => {
     },
     isLoading: false,
     isSaving: false,
-    isPortable: false,
-    appConfigDir: "/app-config",
+    dataDir: "/app-config",
+    dataDirFallbackReason: null,
     resolvedDirs: {
       claude: "/claude",
       codex: "/codex",
+      appConfig: "/app-config",
     },
     requiresRestart: false,
     updateSettings: vi.fn(),
     updateDirectory: vi.fn(),
-    updateAppConfigDir: vi.fn(),
     browseDirectory: vi.fn(),
-    browseAppConfigDir: vi.fn(),
     resetDirectory: vi.fn(),
-    resetAppConfigDir: vi.fn(),
+    openAppConfigDir: vi.fn(),
     saveSettings: vi.fn().mockResolvedValue({ requiresRestart: false }),
     autoSaveSettings: vi.fn().mockResolvedValue({ requiresRestart: false }),
     resetSettings: vi.fn(),
@@ -206,35 +207,15 @@ vi.mock("@/components/settings/WindowSettings", () => ({
 }));
 
 vi.mock("@/components/settings/DirectorySettings", () => ({
-  DirectorySettings: ({
-    onBrowseDirectory,
-    onResetDirectory,
-    onDirectoryChange,
-    onBrowseAppConfig,
-    onResetAppConfig,
-    onAppConfigChange,
-  }: any) => (
+  DirectorySettings: ({ onOpenAppConfig }: any) => (
     <div>
-      <button onClick={() => onBrowseDirectory("claude")}>
-        browse-directory
-      </button>
-      <button onClick={() => onResetDirectory("claude")}>
-        reset-directory
-      </button>
-      <button onClick={() => onDirectoryChange("codex", "/new/path")}>
-        change-directory
-      </button>
-      <button onClick={() => onBrowseAppConfig()}>browse-app-config</button>
-      <button onClick={() => onResetAppConfig()}>reset-app-config</button>
-      <button onClick={() => onAppConfigChange("/app/new")}>
-        change-app-config
-      </button>
+      <button onClick={() => onOpenAppConfig()}>open-app-config</button>
     </div>
   ),
 }));
 
 vi.mock("@/components/settings/AboutSection", () => ({
-  AboutSection: ({ isPortable }: any) => <div>about:{String(isPortable)}</div>,
+  AboutSection: ({ dataDir }: any) => <div>about:{String(dataDir)}</div>,
 }));
 
 vi.mock("@/components/settings/WebdavSyncSection", () => ({
@@ -344,9 +325,7 @@ describe("SettingsPage Component", () => {
     fireEvent.click(screen.getByText("settings.advanced.data.title"));
 
     // 有文件时，点击导入按钮执行 importConfig
-    fireEvent.click(
-      screen.getByRole("button", { name: /settings\.import/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /settings\.import/ }));
     expect(importExportMock.importConfig).toHaveBeenCalled();
 
     fireEvent.click(
@@ -438,31 +417,18 @@ describe("SettingsPage Component", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
-  it("should trigger directory management callbacks inside advanced tab", () => {
+  it("advanced tab 目录页只读：无浏览/重置控件，仅打开数据目录", () => {
     renderSettingsPage();
 
     fireEvent.click(screen.getByText("settings.tabAdvanced"));
     fireEvent.click(screen.getByText("settings.advanced.configDir.title"));
 
-    fireEvent.click(screen.getByText("browse-directory"));
-    expect(settingsMock.browseDirectory).toHaveBeenCalledWith("claude");
+    // 106：浏览/重置/修改入口已拔除
+    expect(screen.queryByText("browse-directory")).not.toBeInTheDocument();
+    expect(screen.queryByText("reset-directory")).not.toBeInTheDocument();
+    expect(screen.queryByText("change-directory")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("reset-directory"));
-    expect(settingsMock.resetDirectory).toHaveBeenCalledWith("claude");
-
-    fireEvent.click(screen.getByText("change-directory"));
-    expect(settingsMock.updateDirectory).toHaveBeenCalledWith(
-      "codex",
-      "/new/path",
-    );
-
-    fireEvent.click(screen.getByText("browse-app-config"));
-    expect(settingsMock.browseAppConfigDir).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByText("reset-app-config"));
-    expect(settingsMock.resetAppConfigDir).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByText("change-app-config"));
-    expect(settingsMock.updateAppConfigDir).toHaveBeenCalledWith("/app/new");
+    fireEvent.click(screen.getByText("open-app-config"));
+    expect(settingsMock.openAppConfigDir).toHaveBeenCalledTimes(1);
   });
 });

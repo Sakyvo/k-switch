@@ -43,7 +43,7 @@ impl Default for ProxyConfig {
     fn default() -> Self {
         Self {
             listen_address: "127.0.0.1".to_string(),
-            listen_port: 15721, // 使用较少占用的高位端口
+            listen_port: crate::identity::DEFAULT_PROXY_PORT,
             max_retries: 3,
             request_timeout: 600,
             enable_logging: true,
@@ -109,12 +109,25 @@ pub struct ProxyServerInfo {
 
 /// 各应用的接管状态（是否改写该应用的 Live 配置指向本地代理）
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct ProxyTakeoverStatus {
     pub claude: bool,
     pub codex: bool,
     pub gemini: bool,
     pub opencode: bool,
     pub openclaw: bool,
+    pub claude_ownership: TakeoverOwnership,
+    pub codex_ownership: TakeoverOwnership,
+    pub gemini_ownership: TakeoverOwnership,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TakeoverOwnership {
+    #[default]
+    None,
+    Owned,
+    Foreign,
 }
 
 /// API 格式类型（预留，当前不需要格式转换）

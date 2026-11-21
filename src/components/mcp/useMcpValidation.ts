@@ -68,10 +68,7 @@ export function useMcpValidation() {
       try {
         const obj = JSON.parse(value);
         if (obj && typeof obj === "object") {
-          if (Object.prototype.hasOwnProperty.call(obj, "mcpServers")) {
-            return t("mcp.error.singleServerObjectRequired");
-          }
-
+          // mcpServers 整份包装不再拦截：由 parseSmartMcpJson 负责解包（095）
           const typ = (obj as any)?.type;
           if (typ === "stdio" && !(obj as any)?.command?.trim()) {
             return t("mcp.error.commandRequired");

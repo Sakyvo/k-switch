@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Edit2, Trash2, RefreshCw, Globe, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProviderIcon } from "@/components/ProviderIcon";
+import { deriveUniversalIcon } from "@/utils/providerIcon";
 import type { UniversalProvider } from "@/types";
 
 interface UniversalProviderCardProps {
@@ -34,7 +35,11 @@ export function UniversalProviderCard({
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent">
-            <ProviderIcon icon={provider.icon} name={provider.name} size={24} />
+            <ProviderIcon
+              icon={deriveUniversalIcon(provider)}
+              name={provider.name}
+              size={24}
+            />
           </div>
           <div>
             <h3 className="font-semibold text-foreground">{provider.name}</h3>
@@ -114,13 +119,6 @@ export function UniversalProviderCard({
           )}
         </div>
       </div>
-
-      {/* 备注 */}
-      {provider.notes && (
-        <p className="mt-3 text-xs text-muted-foreground line-clamp-2">
-          {provider.notes}
-        </p>
-      )}
     </div>
   );
 }

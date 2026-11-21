@@ -1,6 +1,6 @@
 use std::fs;
 
-use cc_switch_lib::{
+use k_switch_lib::{
     migrate_skills_to_ssot, AppType, ImportSkillSelection, InstalledSkill, SkillApps, SkillService,
 };
 
@@ -46,6 +46,14 @@ fn import_from_apps_respects_explicit_app_selection() {
         "Shared",
     );
 
+    let opencode_skills_dir =
+        SkillService::get_app_skills_dir(&AppType::OpenCode).expect("resolve OpenCode skills");
+    assert_eq!(
+        opencode_skills_dir,
+        home.join(".config").join("opencode").join("skills")
+    );
+    assert!(opencode_skills_dir.join("shared-skill/SKILL.md").is_file());
+
     let state = create_test_state().expect("create test state");
 
     let imported = SkillService::import_from_apps(
@@ -78,7 +86,7 @@ fn import_from_apps_does_not_rewrite_selected_app_directory() {
     reset_test_fs();
     let home = ensure_test_home();
 
-    let ssot_skill_dir = home.join(".cc-switch").join("skills").join("codex-skill");
+    let ssot_skill_dir = home.join(".agents").join("skills").join("codex-skill");
     write_skill(&ssot_skill_dir, "Stale SSOT Skill");
     fs::write(ssot_skill_dir.join("prompt.md"), "stale ssot").expect("write stale ssot prompt");
 
@@ -125,7 +133,7 @@ fn sync_to_app_removes_disabled_and_orphaned_ssot_symlinks() {
     reset_test_fs();
     let home = ensure_test_home();
 
-    let ssot_dir = home.join(".cc-switch").join("skills");
+    let ssot_dir = home.join(".agents").join("skills");
     let disabled_skill = ssot_dir.join("disabled-skill");
     let orphan_skill = ssot_dir.join("orphan-skill");
     write_skill(&disabled_skill, "Disabled");
@@ -173,7 +181,7 @@ fn uninstall_skill_creates_backup_before_removing_ssot() {
     reset_test_fs();
     let home = ensure_test_home();
 
-    let ssot_skill_dir = home.join(".cc-switch").join("skills").join("backup-skill");
+    let ssot_skill_dir = home.join(".agents").join("skills").join("backup-skill");
     write_skill(&ssot_skill_dir, "Backup Skill");
     fs::write(ssot_skill_dir.join("prompt.md"), "backup me").expect("write prompt.md");
 
@@ -241,7 +249,7 @@ fn restore_skill_backup_restores_files_to_ssot_and_current_app() {
     reset_test_fs();
     let home = ensure_test_home();
 
-    let ssot_skill_dir = home.join(".cc-switch").join("skills").join("restore-skill");
+    let ssot_skill_dir = home.join(".agents").join("skills").join("restore-skill");
     write_skill(&ssot_skill_dir, "Restore Skill");
     fs::write(ssot_skill_dir.join("prompt.md"), "restore me").expect("write prompt.md");
 
@@ -289,7 +297,7 @@ fn restore_skill_backup_restores_files_to_ssot_and_current_app() {
         "restore should only enable the selected app"
     );
     assert!(
-        home.join(".cc-switch")
+        home.join(".agents")
             .join("skills")
             .join("restore-skill")
             .join("prompt.md")
@@ -321,7 +329,7 @@ fn delete_skill_backup_removes_backup_directory() {
     let home = ensure_test_home();
 
     let ssot_skill_dir = home
-        .join(".cc-switch")
+        .join(".agents")
         .join("skills")
         .join("delete-backup-skill");
     write_skill(&ssot_skill_dir, "Delete Backup Skill");

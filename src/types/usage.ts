@@ -14,7 +14,6 @@ export interface RequestLog {
   appType: string;
   model: string;
   requestModel?: string;
-  costMultiplier: string;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
@@ -211,8 +210,7 @@ type UsageCostLog = Pick<
   | "cacheCreationTokens"
   | "totalCostUsd"
   | "statusCode"
-> &
-  Partial<Pick<RequestLog, "costMultiplier">>;
+>;
 
 export function hasUsageTokens(log: UsageCostLog): boolean {
   return (
@@ -225,16 +223,11 @@ export function hasUsageTokens(log: UsageCostLog): boolean {
 
 export function isUnpricedUsage(log: UsageCostLog): boolean {
   const totalCost = Number.parseFloat(log.totalCostUsd);
-  const multiplier =
-    log.costMultiplier == null
-      ? undefined
-      : Number.parseFloat(log.costMultiplier);
   return (
     log.statusCode >= 200 &&
     log.statusCode < 300 &&
     hasUsageTokens(log) &&
     Number.isFinite(totalCost) &&
-    (!Number.isFinite(multiplier) || multiplier !== 0) &&
     totalCost === 0
   );
 }

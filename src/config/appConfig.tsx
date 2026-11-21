@@ -50,9 +50,9 @@ export const APP_ICON_MAP: Record<AppId, AppConfig> = {
     label: "Claude Desktop",
     icon: <ClaudeIcon size={14} />,
     activeClass:
-      "bg-amber-500/10 ring-1 ring-amber-500/20 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300",
+      "bg-kaiser-500/10 ring-1 ring-kaiser-500/20 hover:bg-kaiser-500/20 text-kaiser-700 dark:text-kaiser-300",
     badgeClass:
-      "bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border-0 gap-1.5",
+      "bg-kaiser-500/10 text-kaiser-700 dark:text-kaiser-300 hover:bg-kaiser-500/20 border-0 gap-1.5",
   },
   codex: {
     label: "Codex",
@@ -66,9 +66,9 @@ export const APP_ICON_MAP: Record<AppId, AppConfig> = {
     label: "Gemini",
     icon: <GeminiIcon size={14} />,
     activeClass:
-      "bg-blue-500/10 ring-1 ring-blue-500/20 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400",
+      "bg-primary/10 ring-1 ring-primary/20 hover:bg-primary/20 text-primary",
     badgeClass:
-      "bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 border-0 gap-1.5",
+      "bg-primary/10 text-primary dark:text-primary hover:bg-primary/20 border-0 gap-1.5",
   },
   opencode: {
     label: "OpenCode",
@@ -92,6 +92,14 @@ export const APP_ICON_MAP: Record<AppId, AppConfig> = {
       "bg-rose-500/10 ring-1 ring-rose-500/20 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400",
     badgeClass:
       "bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 border-0 gap-1.5",
+  },
+  pi: {
+    label: "pi",
+    icon: <ProviderIcon icon="pi" name="pi" size={14} showFallback={false} />,
+    activeClass:
+      "bg-slate-500/10 ring-1 ring-slate-500/20 hover:bg-slate-500/20 text-slate-600 dark:text-slate-400",
+    badgeClass:
+      "bg-slate-500/10 text-slate-700 dark:text-slate-300 hover:bg-slate-500/20 border-0 gap-1.5",
   },
   hermes: {
     label: "Hermes",

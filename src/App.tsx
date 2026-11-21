@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -15,10 +15,8 @@ import {
   X,
   Book,
   Brain,
-  Wrench,
   RefreshCw,
   History,
-  BarChart2,
   Download,
   FolderArchive,
   Search,
@@ -30,8 +28,11 @@ import {
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Provider, VisibleApps } from "@/types";
+import { APP_ORDER, getFirstVisibleApp, resolveAppOrder } from "@/lib/appOrder";
 import type { EnvConflict } from "@/types/env";
 import { useProvidersQuery, useSettingsQuery } from "@/lib/query";
+import { usePageAnimationsGate } from "@/hooks/usePageAnimationsGate";
+import { pageTransitionDuration as pageTransitionDurationFor } from "@/lib/animationSpeed";
 import {
   providersApi,
   settingsApi,
@@ -45,11 +46,15 @@ import { hermesKeys, useOpenHermesWebUI } from "@/hooks/useHermes";
 import { hermesApi } from "@/lib/api/hermes";
 import { useProxyStatus } from "@/hooks/useProxyStatus";
 import { useAutoCompact } from "@/hooks/useAutoCompact";
-import { useUsageCacheBridge } from "@/hooks/useUsageCacheBridge";
 import { useLastValidValue } from "@/hooks/useLastValidValue";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { isTextEditableTarget } from "@/utils/domUtils";
 import { cn } from "@/lib/utils";
+import {
+  ENV_BANNER_DISMISSED_SESSION_KEY,
+  LAST_APP_STORAGE_KEY,
+  LAST_VIEW_STORAGE_KEY,
+} from "@/config/liteIdentity";
 import {
   isWindows,
   isLinux,
@@ -61,19 +66,22 @@ import { ProviderList } from "@/components/providers/ProviderList";
 import { AddProviderDialog } from "@/components/providers/AddProviderDialog";
 import { EditProviderDialog } from "@/components/providers/EditProviderDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { SettingsPage } from "@/components/settings/SettingsPage";
-import { UpdateBadge } from "@/components/UpdateBadge";
+import {
+  SettingsPage,
+  type SettingsPageHandle,
+} from "@/components/settings/SettingsPage";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { ProxyToggle } from "@/components/proxy/ProxyToggle";
 import { ClaudeDesktopRouteToggle } from "@/components/proxy/ClaudeDesktopRouteToggle";
 import { FailoverToggle } from "@/components/proxy/FailoverToggle";
-import UsageScriptModal from "@/components/UsageScriptModal";
 import UnifiedMcpPanel from "@/components/mcp/UnifiedMcpPanel";
-import PromptPanel from "@/components/prompts/PromptPanel";
+import PromptPanel, {
+  type PromptPanelHandle,
+} from "@/components/prompts/PromptPanel";
 import { SkillsPage } from "@/components/skills/SkillsPage";
 import UnifiedSkillsPanel from "@/components/skills/UnifiedSkillsPanel";
 import { DeepLinkImportDialog } from "@/components/DeepLinkImportDialog";
-import { FirstRunNoticeDialog } from "@/components/FirstRunNoticeDialog";
+import { OfficialMigrationDialog } from "@/components/OfficialMigrationDialog";
 import { AgentsPanel } from "@/components/agents/AgentsPanel";
 import { UniversalProviderPanel } from "@/components/universal";
 import { McpIcon } from "@/components/BrandIcons";
@@ -88,7 +96,11 @@ import EnvPanel from "@/components/openclaw/EnvPanel";
 import ToolsPanel from "@/components/openclaw/ToolsPanel";
 import AgentsDefaultsPanel from "@/components/openclaw/AgentsDefaultsPanel";
 import OpenClawHealthBanner from "@/components/openclaw/OpenClawHealthBanner";
+import PiPage, { type PiPageHandle } from "@/components/pi/PiPage";
+import { PiPromptPanel } from "@/components/pi/PiPromptPanel";
 import HermesMemoryPanel from "@/components/hermes/HermesMemoryPanel";
+import { migrationApi } from "@/lib/api/migration";
+import type { MigrationGate } from "@/types/migration";
 
 type View =
   | "providers"
@@ -106,6 +118,12 @@ type View =
   | "openclawAgents"
   | "hermesMemory";
 
+type MigrationGateState =
+  | { status: "preflight" }
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; gate: MigrationGate };
+
 interface WebDavSyncStatusUpdatedPayload {
   source?: string;
   status?: string;
@@ -115,26 +133,16 @@ interface WebDavSyncStatusUpdatedPayload {
 const DEFAULT_DRAG_BAR_HEIGHT = isWindows() || isLinux() ? 0 : 28; // px
 const HEADER_HEIGHT = 64; // px
 
-const STORAGE_KEY = "cc-switch-last-app";
-const VALID_APPS: AppId[] = [
-  "claude",
-  "claude-desktop",
-  "codex",
-  "gemini",
-  "opencode",
-  "openclaw",
-  "hermes",
-];
+const VALID_APPS: AppId[] = APP_ORDER;
 
 const getInitialApp = (): AppId => {
-  const saved = localStorage.getItem(STORAGE_KEY) as AppId | null;
+  const saved = localStorage.getItem(LAST_APP_STORAGE_KEY) as AppId | null;
   if (saved && VALID_APPS.includes(saved)) {
     return saved;
   }
   return "claude";
 };
 
-const VIEW_STORAGE_KEY = "cc-switch-last-view";
 const VALID_VIEWS: View[] = [
   "providers",
   "settings",
@@ -153,8 +161,10 @@ const VALID_VIEWS: View[] = [
 ];
 
 const getInitialView = (): View => {
-  const saved = localStorage.getItem(VIEW_STORAGE_KEY) as View | null;
+  const saved = localStorage.getItem(LAST_VIEW_STORAGE_KEY) as View | null;
+  // skills 管理本批全局隐藏;持久化视图落在这两个上时直接回落 providers。
   if (saved && VALID_VIEWS.includes(saved)) {
+    if (saved === "skills" || saved === "skillsDiscovery") return "providers";
     return saved;
   }
   return "providers";
@@ -167,16 +177,51 @@ function App() {
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp: AppId =
     activeApp === "claude-desktop" ? "claude" : activeApp;
+  /** 真实提示词编辑支持：pi 显示占位视图，不进入读写路径。 */
+  const supportsGlobalPrompt =
+    activeApp !== "claude-desktop" && activeApp !== "pi";
   const [currentView, setCurrentView] = useState<View>(getInitialView);
   const [settingsDefaultTab, setSettingsDefaultTab] = useState("general");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isWindowMaximized, setIsWindowMaximized] = useState(false);
+  const [officialMigrationGateState, setOfficialMigrationGateState] =
+    useState<MigrationGateState>({ status: "preflight" });
+
+  const loadOfficialMigrationGate = useCallback(async () => {
+    setOfficialMigrationGateState({ status: "preflight" });
+    try {
+      const preflight = await migrationApi.getPreflight();
+      if (preflight.status !== "discoveryRequired") {
+        setOfficialMigrationGateState({ status: "ready", gate: preflight });
+        return;
+      }
+      setOfficialMigrationGateState({ status: "loading" });
+      const gate = await migrationApi.getGate();
+      setOfficialMigrationGateState({ status: "ready", gate });
+    } catch {
+      // Keep the destination blocked until the migration state can be read.
+      console.error("[App] Failed to load official migration gate");
+      setOfficialMigrationGateState({ status: "failed" });
+    }
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(VIEW_STORAGE_KEY, currentView);
+    void loadOfficialMigrationGate();
+  }, [loadOfficialMigrationGate]);
+
+  useEffect(() => {
+    localStorage.setItem(LAST_VIEW_STORAGE_KEY, currentView);
   }, [currentView]);
 
   const { data: settingsData } = useSettingsQuery();
+  // 124:动画开关全局门控(对话框/下拉/子页/toast/列表入场等全部即时呈现)
+  usePageAnimationsGate(settingsData);
+  // 103/188：页面过渡动画由开关与速度倍率共同门控（关闭或 0.00 时长为 0）。
+  const pageTransitionDuration = pageTransitionDurationFor(
+    0.13,
+    settingsData?.pageAnimationSpeed,
+    settingsData?.pageAnimations !== false,
+  );
   const useAppWindowControls =
     isLinux() && (settingsData?.useAppWindowControls ?? false);
   const dragBarHeight = useAppWindowControls ? 32 : DEFAULT_DRAG_BAR_HEIGHT;
@@ -189,29 +234,21 @@ function App() {
     opencode: true,
     openclaw: true,
     hermes: true,
-  };
-
-  const getFirstVisibleApp = (): AppId => {
-    if (visibleApps.claude) return "claude";
-    if (visibleApps["claude-desktop"]) return "claude-desktop";
-    if (visibleApps.codex) return "codex";
-    if (visibleApps.gemini) return "gemini";
-    if (visibleApps.opencode) return "opencode";
-    if (visibleApps.openclaw) return "openclaw";
-    if (visibleApps.hermes) return "hermes";
-    return "claude"; // fallback
+    pi: true,
   };
 
   useEffect(() => {
     if (!visibleApps[activeApp]) {
-      setActiveApp(getFirstVisibleApp());
+      setActiveApp(getFirstVisibleApp(visibleApps, settingsData?.appOrder));
     }
-  }, [visibleApps, activeApp]);
+  }, [visibleApps, activeApp, settingsData?.appOrder]);
 
   // Fallback from sessions view when switching to an app without session support
+  // （pi 例外：显示「暂不支持」占位而不是弹回 providers）
   useEffect(() => {
     if (
       currentView === "sessions" &&
+      sharedFeatureApp !== "pi" &&
       sharedFeatureApp !== "claude" &&
       sharedFeatureApp !== "codex" &&
       sharedFeatureApp !== "opencode" &&
@@ -223,29 +260,56 @@ function App() {
     }
   }, [sharedFeatureApp, currentView]);
 
+  useEffect(() => {
+    if (
+      currentView === "prompts" &&
+      !supportsGlobalPrompt &&
+      activeApp !== "pi"
+    ) {
+      setCurrentView("providers");
+    }
+  }, [currentView, supportsGlobalPrompt, activeApp]);
+
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
-  const [usageProvider, setUsageProvider] = useState<Provider | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     provider: Provider;
-    action: "remove" | "delete";
+    action: "remove" | "delete" | "duplicate";
   } | null>(null);
   const [envConflicts, setEnvConflicts] = useState<EnvConflict[]>([]);
   const [showEnvBanner, setShowEnvBanner] = useState(false);
 
   const effectiveEditingProvider = useLastValidValue(editingProvider);
-  const effectiveUsageProvider = useLastValidValue(usageProvider);
 
   const toolbarRef = useRef<HTMLDivElement>(null);
   const isToolbarCompact = useAutoCompact(toolbarRef);
 
-  useUsageCacheBridge();
-
-  const promptPanelRef = useRef<any>(null);
+  const promptPanelRef = useRef<PromptPanelHandle>(null);
+  const settingsPageRef = useRef<SettingsPageHandle>(null);
+  const piPageRef = useRef<PiPageHandle>(null);
+  // 「+」在 pi 模式下需要先回到 providers 视图；PiPage 重挂后经此信号开单
+  const [piAddPending, setPiAddPending] = useState(false);
+  const handleToolbarAdd = () => {
+    if (activeApp !== "pi") {
+      setIsAddOpen(true);
+      return;
+    }
+    if (currentView !== "providers") {
+      setCurrentView("providers");
+    }
+    setPiAddPending(true);
+  };
+  useEffect(() => {
+    if (!piAddPending || activeApp !== "pi") return;
+    const handle = piPageRef.current;
+    if (!handle) return;
+    handle.openAdd();
+    setPiAddPending(false);
+  }, [piAddPending, activeApp, currentView]);
   const mcpPanelRef = useRef<any>(null);
   const skillsPageRef = useRef<any>(null);
   const unifiedSkillsPanelRef = useRef<any>(null);
   const addActionButtonClass =
-    "bg-orange-500 hover:bg-orange-600 dark:bg-orange-500 dark:hover:bg-orange-600 text-white shadow-lg shadow-orange-500/30 dark:shadow-orange-500/40 rounded-full w-8 h-8";
+    "bg-kaiser-500 hover:bg-kaiser-600 dark:bg-kaiser-500 dark:hover:bg-kaiser-600 text-white shadow-lg shadow-kaiser-500/30 dark:shadow-kaiser-500/40 rounded-full w-8 h-8";
 
   const {
     isRunning: isProxyRunning,
@@ -275,8 +339,10 @@ function App() {
       currentView === "openclawAgents");
   const { data: openclawHealthWarnings = [] } =
     useOpenClawHealth(isOpenClawView);
-  const hasSkillsSupport = sharedFeatureApp !== "openclaw";
+  // skills 管理本批全局隐藏（原 hasSkillsSupport 判定随按钮一并撤除）。
+  // pi 的会话入口挂占位视图；按钮在 pi 下仍然可见
   const hasSessionSupport =
+    activeApp === "pi" ||
     sharedFeatureApp === "claude" ||
     sharedFeatureApp === "codex" ||
     sharedFeatureApp === "opencode" ||
@@ -289,7 +355,6 @@ function App() {
     updateProvider,
     switchProvider,
     deleteProvider,
-    saveUsageScript,
     setAsDefaultModel,
   } = useProviderActions(
     activeApp,
@@ -505,7 +570,9 @@ function App() {
 
         if (flatConflicts.length > 0) {
           setEnvConflicts(flatConflicts);
-          const dismissed = sessionStorage.getItem("env_banner_dismissed");
+          const dismissed = sessionStorage.getItem(
+            ENV_BANNER_DISMISSED_SESSION_KEY,
+          );
           if (!dismissed) {
             setShowEnvBanner(true);
           }
@@ -582,7 +649,9 @@ function App() {
             );
             return [...prev, ...newConflicts];
           });
-          const dismissed = sessionStorage.getItem("env_banner_dismissed");
+          const dismissed = sessionStorage.getItem(
+            ENV_BANNER_DISMISSED_SESSION_KEY,
+          );
           if (!dismissed) {
             setShowEnvBanner(true);
           }
@@ -604,11 +673,31 @@ function App() {
     currentViewRef.current = currentView;
   }, [currentView]);
 
+  const requestViewChange = useCallback((nextView: View) => {
+    // skills 管理本批全局隐藏;任何进入请求直接回落 providers。
+    if (nextView === "skills" || nextView === "skillsDiscovery") {
+      setCurrentView("providers");
+      return;
+    }
+
+    if (currentViewRef.current === "prompts" && promptPanelRef.current) {
+      promptPanelRef.current.requestClose(() => setCurrentView(nextView));
+      return;
+    }
+
+    if (currentViewRef.current === "settings" && settingsPageRef.current) {
+      settingsPageRef.current.requestClose(() => setCurrentView(nextView));
+      return;
+    }
+
+    setCurrentView(nextView);
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "," && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        setCurrentView("settings");
+        requestViewChange("settings");
         return;
       }
 
@@ -619,17 +708,17 @@ function App() {
       const view = currentViewRef.current;
       if (view === "providers") return;
 
-      if (isTextEditableTarget(event.target)) return;
+      if (view !== "prompts" && isTextEditableTarget(event.target)) return;
 
       event.preventDefault();
-      setCurrentView(view === "skillsDiscovery" ? "skills" : "providers");
+      requestViewChange("providers");
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, []);
+  }, [requestViewChange]);
 
   const [launchDashboardOpen, setLaunchDashboardOpen] = useState(false);
   const openHermesWebUI = useOpenHermesWebUI(() =>
@@ -663,6 +752,12 @@ function App() {
   const handleConfirmAction = async () => {
     if (!confirmAction) return;
     const { provider, action } = confirmAction;
+
+    if (action === "duplicate") {
+      setConfirmAction(null);
+      await performDuplicateProvider(provider);
+      return;
+    }
 
     if (action === "remove") {
       // Remove from live config only (for additive mode apps like OpenCode/OpenClaw)
@@ -714,7 +809,11 @@ function App() {
     return `${baseKey}-${counter}`;
   };
 
-  const handleDuplicateProvider = async (provider: Provider) => {
+  const requestDuplicateProvider = (provider: Provider) => {
+    setConfirmAction({ provider, action: "duplicate" });
+  };
+
+  const performDuplicateProvider = async (provider: Provider) => {
     const newSortIndex =
       provider.sortIndex !== undefined ? provider.sortIndex + 1 : undefined;
 
@@ -730,8 +829,6 @@ function App() {
       meta: provider.meta
         ? JSON.parse(JSON.stringify(provider.meta))
         : undefined, // 深拷贝
-      icon: provider.icon,
-      iconColor: provider.iconColor,
     };
 
     if (
@@ -810,32 +907,6 @@ function App() {
     await addProvider(duplicatedProvider);
   };
 
-  const handleOpenTerminal = async (provider: Provider) => {
-    try {
-      const selectedDir = await settingsApi.pickDirectory();
-      if (!selectedDir) {
-        return;
-      }
-
-      await providersApi.openTerminal(provider.id, activeApp, {
-        cwd: selectedDir,
-      });
-      toast.success(
-        t("provider.terminalOpened", {
-          defaultValue: "终端已打开",
-        }),
-      );
-    } catch (error) {
-      console.error("[App] Failed to open terminal", error);
-      const errorMessage = extractErrorMessage(error);
-      toast.error(
-        t("provider.terminalOpenFailed", {
-          defaultValue: "打开终端失败",
-        }) + (errorMessage ? `: ${errorMessage}` : ""),
-      );
-    }
-  };
-
   const handleImportSuccess = async () => {
     try {
       await queryClient.invalidateQueries({
@@ -901,6 +972,7 @@ function App() {
         case "settings":
           return (
             <SettingsPage
+              ref={settingsPageRef}
               open={true}
               onOpenChange={() => setCurrentView("providers")}
               onImportSuccess={handleImportSuccess}
@@ -908,32 +980,42 @@ function App() {
             />
           );
         case "prompts":
+          if (activeApp === "pi") {
+            return <PiPromptPanel />;
+          }
+          if (!supportsGlobalPrompt) return null;
           return (
             <PromptPanel
               ref={promptPanelRef}
               open={true}
-              onOpenChange={() => setCurrentView("providers")}
-              appId={sharedFeatureApp}
+              onOpenChange={() => requestViewChange("providers")}
+              appId={activeApp}
             />
           );
         case "hermesMemory":
           return <HermesMemoryPanel />;
         case "skills":
+          // skills 管理本批全局隐藏;重写后恢复本视图。
           return (
             <UnifiedSkillsPanel
               ref={unifiedSkillsPanelRef}
               onOpenDiscovery={() => setCurrentView("skillsDiscovery")}
               currentApp={
-                sharedFeatureApp === "openclaw" ? "claude" : sharedFeatureApp
+                sharedFeatureApp === "openclaw" || sharedFeatureApp === "pi"
+                  ? "claude"
+                  : sharedFeatureApp
               }
             />
           );
         case "skillsDiscovery":
+          // skills 管理本批全局隐藏;重写后恢复本视图。
           return (
             <SkillsPage
               ref={skillsPageRef}
               initialApp={
-                sharedFeatureApp === "openclaw" ? "claude" : sharedFeatureApp
+                sharedFeatureApp === "openclaw" || sharedFeatureApp === "pi"
+                  ? "claude"
+                  : sharedFeatureApp
               }
             />
           );
@@ -981,56 +1063,62 @@ function App() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.15 }}
-                    className="space-y-4"
+                    className={
+                      activeApp === "pi"
+                        ? "flex flex-col flex-1 min-h-0"
+                        : "space-y-4"
+                    }
                   >
-                    <ProviderList
-                      providers={providers}
-                      currentProviderId={currentProviderId}
-                      appId={activeApp}
-                      isLoading={isLoading}
-                      isProxyRunning={isProxyRunning}
-                      isProxyTakeover={
-                        isProxyRunning && isCurrentAppTakeoverActive
-                      }
-                      activeProviderId={activeProviderId}
-                      onSwitch={switchProvider}
-                      onEdit={(provider) => {
-                        setEditingProvider(provider);
-                      }}
-                      onDelete={(provider) =>
-                        setConfirmAction({ provider, action: "delete" })
-                      }
-                      onRemoveFromConfig={
-                        activeApp === "opencode" ||
-                        activeApp === "openclaw" ||
-                        activeApp === "hermes"
-                          ? (provider) =>
-                              setConfirmAction({ provider, action: "remove" })
-                          : undefined
-                      }
-                      onDisableOmo={
-                        activeApp === "opencode" ? handleDisableOmo : undefined
-                      }
-                      onDisableOmoSlim={
-                        activeApp === "opencode"
-                          ? handleDisableOmoSlim
-                          : undefined
-                      }
-                      onDuplicate={handleDuplicateProvider}
-                      onConfigureUsage={setUsageProvider}
-                      onOpenWebsite={handleOpenWebsite}
-                      onOpenTerminal={
-                        activeApp === "claude" ? handleOpenTerminal : undefined
-                      }
-                      onCreate={() => setIsAddOpen(true)}
-                      onSetAsDefault={
-                        activeApp === "openclaw"
-                          ? setAsDefaultModel
-                          : activeApp === "hermes"
-                            ? switchProvider
+                    {activeApp === "pi" ? (
+                      <PiPage ref={piPageRef} />
+                    ) : (
+                      <ProviderList
+                        providers={providers}
+                        currentProviderId={currentProviderId}
+                        appId={activeApp}
+                        isLoading={isLoading}
+                        isProxyRunning={isProxyRunning}
+                        isProxyTakeover={
+                          isProxyRunning && isCurrentAppTakeoverActive
+                        }
+                        activeProviderId={activeProviderId}
+                        onSwitch={switchProvider}
+                        onEdit={(provider) => {
+                          setEditingProvider(provider);
+                        }}
+                        onDelete={(provider) =>
+                          setConfirmAction({ provider, action: "delete" })
+                        }
+                        onRemoveFromConfig={
+                          activeApp === "opencode" ||
+                          activeApp === "openclaw" ||
+                          activeApp === "hermes"
+                            ? (provider) =>
+                                setConfirmAction({ provider, action: "remove" })
                             : undefined
-                      }
-                    />
+                        }
+                        onDisableOmo={
+                          activeApp === "opencode"
+                            ? handleDisableOmo
+                            : undefined
+                        }
+                        onDisableOmoSlim={
+                          activeApp === "opencode"
+                            ? handleDisableOmoSlim
+                            : undefined
+                        }
+                        onDuplicate={requestDuplicateProvider}
+                        onOpenWebsite={handleOpenWebsite}
+                        onCreate={() => setIsAddOpen(true)}
+                        onSetAsDefault={
+                          activeApp === "openclaw"
+                            ? setAsDefaultModel
+                            : activeApp === "hermes"
+                              ? switchProvider
+                              : undefined
+                        }
+                      />
+                    )}
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -1047,13 +1135,35 @@ function App() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={{ duration: pageTransitionDuration }}
         >
           {content}
         </motion.div>
       </AnimatePresence>
     );
   };
+
+  if (officialMigrationGateState.status === "preflight") {
+    return <div className="h-screen bg-background" />;
+  }
+
+  if (officialMigrationGateState.status !== "ready") {
+    return (
+      <OfficialMigrationDialog
+        gate={null}
+        probeState={officialMigrationGateState.status}
+        onRetryProbe={() => void loadOfficialMigrationGate()}
+      />
+    );
+  }
+
+  const officialMigrationGate = officialMigrationGateState.gate;
+  if (
+    officialMigrationGate.status === "decisionRequired" ||
+    officialMigrationGate.status === "sourceSelectionRequired"
+  ) {
+    return <OfficialMigrationDialog gate={officialMigrationGate} />;
+  }
 
   return (
     <div
@@ -1115,7 +1225,7 @@ function App() {
           conflicts={envConflicts}
           onDismiss={() => {
             setShowEnvBanner(false);
-            sessionStorage.setItem("env_banner_dismissed", "true");
+            sessionStorage.setItem(ENV_BANNER_DISMISSED_SESSION_KEY, "true");
           }}
           onDeleted={async () => {
             try {
@@ -1161,12 +1271,14 @@ function App() {
                   variant="outline"
                   size="icon"
                   onClick={() =>
-                    setCurrentView(
+                    requestViewChange(
                       currentView === "skillsDiscovery"
                         ? "skills"
                         : "providers",
                     )
                   }
+                  aria-label={t("common.back")}
+                  title={t("common.back")}
                   className="mr-2 rounded-lg"
                 >
                   <ArrowLeft className="w-4 h-4" />
@@ -1196,21 +1308,7 @@ function App() {
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <div className="relative inline-flex items-center">
-                  <a
-                    href="https://ccswitch.io"
-                    target="_blank"
-                    rel="noreferrer"
-                    className={cn(
-                      "text-xl font-semibold transition-colors",
-                      isProxyRunning && isCurrentAppTakeoverActive
-                        ? "text-emerald-500 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-300"
-                        : "text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300",
-                    )}
-                  >
-                    CC Switch
-                  </a>
-                </div>
+                {/* 125: 移除蓝色品牌文字,只留设置图标;接管态图标变绿(接管可见信号迁移) */}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1219,32 +1317,15 @@ function App() {
                     setCurrentView("settings");
                   }}
                   title={t("common.settings")}
-                  className="hover:bg-black/5 dark:hover:bg-white/5"
+                  className={cn(
+                    "hover:bg-black/5 dark:hover:bg-white/5",
+                    isProxyRunning && isCurrentAppTakeoverActive
+                      ? "text-emerald-500 dark:text-emerald-400"
+                      : "text-foreground",
+                  )}
                 >
                   <Settings className="w-4 h-4" />
                 </Button>
-                <UpdateBadge
-                  onClick={() => {
-                    setSettingsDefaultTab("about");
-                    setCurrentView("settings");
-                  }}
-                />
-                {isCurrentAppTakeoverActive && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => {
-                      setSettingsDefaultTab("usage");
-                      setCurrentView("settings");
-                    }}
-                    title={t("usage.title", {
-                      defaultValue: "使用统计",
-                    })}
-                    className="hover:bg-black/5 dark:hover:bg-white/5"
-                  >
-                    <BarChart2 className="w-4 h-4" />
-                  </Button>
-                )}
               </div>
             )}
           </div>
@@ -1279,17 +1360,6 @@ function App() {
                 className="flex shrink-0 items-center gap-1.5 ml-auto"
                 style={{ WebkitAppRegion: "no-drag" } as any}
               >
-                {currentView === "prompts" && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => promptPanelRef.current?.openAdd()}
-                    className="hover:bg-black/5 dark:hover:bg-white/5"
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    {t("prompts.add")}
-                  </Button>
-                )}
                 {currentView === "mcp" && (
                   <>
                     <Button
@@ -1386,6 +1456,7 @@ function App() {
                       activeApp={activeApp}
                       onSwitch={setActiveApp}
                       visibleApps={visibleApps}
+                      appOrder={resolveAppOrder(settingsData?.appOrder)}
                       compact={isToolbarCompact}
                     />
 
@@ -1407,15 +1478,7 @@ function App() {
                         >
                           {activeApp === "hermes" ? (
                             <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("skills")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("skills.manage")}
-                              >
-                                <Wrench className="w-4 h-4" />
-                              </Button>
+                              {/* skills 管理本批全局隐藏；重写后放开 */}
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -1494,30 +1557,7 @@ function App() {
                             </>
                           ) : (
                             <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("skills")}
-                                className={cn(
-                                  "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5",
-                                  "transition-all duration-200 ease-in-out overflow-hidden",
-                                  hasSkillsSupport
-                                    ? "opacity-100 w-8 scale-100 px-2"
-                                    : "opacity-0 w-0 scale-75 pointer-events-none px-0 -ml-1",
-                                )}
-                                title={t("skills.manage")}
-                              >
-                                <Wrench className="flex-shrink-0 w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("prompts")}
-                                className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
-                                title={t("prompts.manage")}
-                              >
-                                <Book className="w-4 h-4" />
-                              </Button>
+                              {/* skills 管理本批全局隐藏；重写后放开 */}
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -1544,13 +1584,25 @@ function App() {
                               </Button>
                             </>
                           )}
+                          {(supportsGlobalPrompt || activeApp === "pi") && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setCurrentView("prompts")}
+                              className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                              title={t("prompts.manage")}
+                            >
+                              <Book className="w-4 h-4" />
+                            </Button>
+                          )}
                         </motion.div>
                       </AnimatePresence>
                     </div>
 
                     <Button
-                      onClick={() => setIsAddOpen(true)}
+                      onClick={handleToolbarAdd}
                       size="icon"
+                      title={t("common.add")}
                       className={`ml-2 ${addActionButtonClass}`}
                     >
                       <Plus className="w-5 h-5" />
@@ -1590,27 +1642,14 @@ function App() {
         isProxyTakeover={isProxyRunning && isCurrentAppTakeoverActive}
       />
 
-      {effectiveUsageProvider && (
-        <UsageScriptModal
-          key={effectiveUsageProvider.id}
-          provider={effectiveUsageProvider}
-          appId={activeApp}
-          isOpen={Boolean(usageProvider)}
-          onClose={() => setUsageProvider(null)}
-          onSave={(script) => {
-            if (usageProvider) {
-              void saveUsageScript(usageProvider, script);
-            }
-          }}
-        />
-      )}
-
       <ConfirmDialog
         isOpen={Boolean(confirmAction)}
         title={
           confirmAction?.action === "remove"
             ? t("confirm.removeProvider")
-            : t("confirm.deleteProvider")
+            : confirmAction?.action === "duplicate"
+              ? t("provider.duplicate")
+              : t("confirm.deleteProvider")
         }
         message={
           confirmAction
@@ -1618,11 +1657,16 @@ function App() {
               ? t("confirm.removeProviderMessage", {
                   name: confirmAction.provider.name,
                 })
-              : t("confirm.deleteProviderMessage", {
-                  name: confirmAction.provider.name,
-                })
+              : confirmAction.action === "duplicate"
+                ? t("provider.confirmDuplicate", {
+                    name: confirmAction.provider.name,
+                  })
+                : t("confirm.deleteProviderMessage", {
+                    name: confirmAction.provider.name,
+                  })
             : ""
         }
+        confirmText={t("common.confirm")}
         onConfirm={() => void handleConfirmAction()}
         onCancel={() => setConfirmAction(null)}
       />
@@ -1650,7 +1694,6 @@ function App() {
       />
 
       <DeepLinkImportDialog />
-      <FirstRunNoticeDialog />
     </div>
   );
 }

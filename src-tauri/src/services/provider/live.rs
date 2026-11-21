@@ -9,7 +9,8 @@ use toml_edit::{DocumentMut, Item, TableLike};
 
 use crate::app_config::AppType;
 use crate::codex_config::{
-    get_codex_auth_path, get_codex_config_path, write_codex_live_atomic_with_stable_provider,
+    get_codex_auth_path, get_codex_config_path, get_codex_model_catalog_path,
+    write_codex_provider_live_with_model_catalog,
 };
 use crate::config::{delete_file, get_claude_settings_path, read_json_file, write_json_file};
 use crate::database::Database;
@@ -370,6 +371,14 @@ pub(crate) fn provider_uses_common_config(
     }
 }
 
+pub(crate) fn settings_use_common_config_for_migration(
+    app_type: &AppType,
+    settings: &Value,
+    snippet: &str,
+) -> bool {
+    settings_contain_common_config(app_type, settings, snippet)
+}
+
 pub(crate) fn remove_common_config_from_settings(
     app_type: &AppType,
     settings: &Value,
@@ -482,30 +491,289 @@ fn apply_common_config_to_settings(
     }
 }
 
+pub(crate) fn build_effective_settings_with_profile_content(
+    app_type: &AppType,
+    provider: &Provider,
+    content: &str,
+) -> Result<Value, AppError> {
+    apply_common_config_to_settings(app_type, &provider.settings_config, content)
+}
+
+/// 磁盘上的通用配置，去掉服务商自己已经定义的顶层键
+///
+/// 过渡期规则：迁移前服务商记录里仍带着通用内容，磁盘 default 只负责填补它没有定义的键。
+/// 027 把这部分拆成档案后，两层不再重叠。
+fn live_common_config_text_filling_gaps(
+    app_type: &AppType,
+    provider_settings: &Value,
+) -> Option<String> {
+    let mut common = crate::layered_config::read_live_common_config(app_type).ok()?;
+    let own_keys = provider_own_top_level_keys(app_type, provider_settings);
+
+    if let Some(map) = common.as_object_mut() {
+        map.retain(|key, _| !own_keys.contains(key));
+        if map.is_empty() {
+            return None;
+        }
+    } else {
+        return None;
+    }
+
+    let text = crate::layered_config::render_config_text(app_type, &common).ok()?;
+    if text.trim().is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// 服务商自己保存的配置里出现的顶层键
+fn provider_own_top_level_keys(
+    app_type: &AppType,
+    provider_settings: &Value,
+) -> std::collections::HashSet<String> {
+    let own_value = match app_type {
+        AppType::Codex => provider_settings
+            .get("config")
+            .and_then(|v| v.as_str())
+            .and_then(|text| toml::from_str::<toml::Value>(text).ok())
+            .and_then(|v| serde_json::to_value(v).ok()),
+        _ => Some(provider_settings.clone()),
+    };
+
+    own_value
+        .as_ref()
+        .and_then(|v| v.as_object())
+        .map(|map| map.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 pub(crate) fn build_effective_settings_with_common_config(
     db: &Database,
     app_type: &AppType,
     provider: &Provider,
 ) -> Result<Value, AppError> {
-    let snippet = db.get_config_snippet(app_type.as_str())?;
-    let mut effective_settings = provider.settings_config.clone();
+    let effective_settings = if let Some(profile_id) = provider
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.common_config_profile_id.as_deref())
+    {
+        let profile = db
+            .get_common_config_profile(app_type.as_str(), profile_id)?
+            .ok_or_else(|| {
+                AppError::InvalidInput(format!(
+                    "Common-config profile '{profile_id}' does not exist for {}",
+                    app_type.as_str()
+                ))
+            })?;
+        apply_common_config_to_settings(app_type, &provider.settings_config, &profile.content)?
+    } else {
+        // 未选择自建档案即使用 `default`：通用配置取自磁盘实时视图，而不是数据库副本，
+        // 这样外部工具刚写入的通用设置不会因为一次切换而被旧快照覆盖。
+        // 磁盘优先；磁盘上还没有通用配置时，回退到迁移前的数据库片段（由 027 迁移后移除）
+        let live_snippet =
+            live_common_config_text_filling_gaps(app_type, &provider.settings_config)
+                .or_else(|| db.get_config_snippet(app_type.as_str()).ok().flatten());
+        let mut effective_settings = provider.settings_config.clone();
 
-    if provider_uses_common_config(app_type, provider, snippet.as_deref()) {
-        if let Some(snippet_text) = snippet.as_deref() {
-            match apply_common_config_to_settings(app_type, &effective_settings, snippet_text) {
-                Ok(settings) => effective_settings = settings,
-                Err(err) => {
-                    log::warn!(
-                        "Failed to apply common config for {} provider '{}': {err}",
-                        app_type.as_str(),
-                        provider.id
-                    );
+        if provider_uses_common_config(app_type, provider, live_snippet.as_deref()) {
+            if let Some(snippet_text) = live_snippet.as_deref() {
+                // 磁盘 default 打底；迁移前服务商记录里残留的非路由内容覆盖其上，
+                // 027 把这部分拆成档案后，两层不再重叠，这条过渡规则也随之失效。
+                match apply_common_config_to_settings(app_type, &effective_settings, snippet_text) {
+                    Ok(settings) => effective_settings = settings,
+                    Err(err) => {
+                        log::warn!(
+                            "Failed to apply common config for {} provider '{}': {err}",
+                            app_type.as_str(),
+                            provider.id
+                        );
+                    }
+                }
+            }
+        }
+
+        effective_settings
+    };
+
+    apply_global_defaults_to_effective_settings(db, app_type, effective_settings).map(|settings| {
+        merge_provider_common_into_effective_settings(db, app_type, provider, settings)
+    })
+}
+
+/// 把服务商通用档案的键合并进有效配置的 `[model_providers.<active>]` 表。
+///
+/// 仅 Codex 有服务商通用层；其他应用原样返回。
+/// 档案值覆盖同名键（档案优先）；身份字段不被覆盖。
+fn merge_provider_common_into_effective_settings(
+    db: &Database,
+    app_type: &AppType,
+    provider: &Provider,
+    settings: Value,
+) -> Value {
+    if !matches!(app_type, AppType::Codex) {
+        return settings;
+    }
+
+    // 取服务商档案内容：优先自建档案，否则用服务商 default（实时视图）
+    let provider_common_content = provider
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.provider_common_config_profile_id.as_deref())
+        .and_then(|profile_id| {
+            db.get_common_config_profile(app_type.as_str(), profile_id)
+                .ok()
+                .flatten()
+        })
+        .map(|profile| profile.content);
+
+    let provider_common_text = match provider_common_content {
+        Some(content) if !content.trim().is_empty() => content,
+        _ => {
+            // 未选服务商档案：用服务商 default（激活路由表非身份键实时视图）
+            match crate::layered_config::read_live_provider_common_config(app_type) {
+                Ok(value) => match crate::layered_config::render_config_text(app_type, &value) {
+                    Ok(text) if !text.trim().is_empty() => text,
+                    _ => return settings,
+                },
+                Err(_) => return settings,
+            }
+        }
+    };
+
+    // 解析服务商通用内容
+    let provider_common_value =
+        match crate::common_config_templates::parse_config_text(app_type, &provider_common_text) {
+            Ok(value) => value,
+            Err(_) => return settings,
+        };
+
+    // 合并进有效配置的 config.toml 文本
+    let config_text = settings
+        .get("config")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if config_text.trim().is_empty() {
+        return settings;
+    }
+
+    let mut doc = match config_text.parse::<toml_edit::DocumentMut>() {
+        Ok(doc) => doc,
+        Err(_) => return settings,
+    };
+
+    let provider_id = doc
+        .get("model_provider")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .to_string();
+    if provider_id.is_empty() {
+        return settings;
+    }
+
+    // 确保 model_providers.<active> 存在
+    if doc.get("model_providers").is_none() {
+        doc["model_providers"] = toml_edit::table();
+    }
+    if doc["model_providers"].get(&provider_id).is_none() {
+        doc["model_providers"][&provider_id] = toml_edit::table();
+    }
+
+    if let Some(table) = doc["model_providers"][&provider_id].as_table_mut() {
+        if let Some(map) = provider_common_value.as_object() {
+            for (key, value) in map {
+                if !crate::layered_config::is_codex_provider_identity_field(key) {
+                    if let Ok(item) = json_value_to_toml_item_live(value) {
+                        table[key] = item;
+                    }
                 }
             }
         }
     }
 
-    Ok(effective_settings)
+    let mut result = settings;
+    if let Some(obj) = result.as_object_mut() {
+        obj.insert("config".to_string(), Value::String(doc.to_string()));
+    }
+    result
+}
+
+/// 把 JSON Value 转为 toml_edit Item（live 合并用，与 layered_config 中的同名函数同逻辑）。
+fn json_value_to_toml_item_live(value: &Value) -> Result<toml_edit::Item, AppError> {
+    match value {
+        Value::Null => Err(AppError::Config(
+            "null is not a valid TOML value".to_string(),
+        )),
+        Value::Bool(b) => Ok(toml_edit::value(*b)),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Ok(toml_edit::value(i))
+            } else if let Some(f) = n.as_f64() {
+                Ok(toml_edit::value(f))
+            } else {
+                Err(AppError::Config(format!("unsupported number: {n}")))
+            }
+        }
+        Value::String(s) => Ok(toml_edit::value(s)),
+        Value::Array(arr) => {
+            let mut toml_arr = toml_edit::Array::new();
+            for item in arr {
+                match json_value_to_toml_item_live(item)? {
+                    toml_edit::Item::Value(v) => toml_arr.push(v),
+                    _ => {
+                        return Err(AppError::Config(
+                            "nested table in array not supported".to_string(),
+                        ))
+                    }
+                }
+            }
+            Ok(toml_edit::Item::Value(toml_edit::Value::Array(toml_arr)))
+        }
+        Value::Object(map) => {
+            let mut table = toml_edit::Table::new();
+            for (k, v) in map {
+                table[k] = json_value_to_toml_item_live(v)?;
+            }
+            Ok(toml_edit::Item::Table(table))
+        }
+    }
+}
+
+pub(crate) fn apply_global_defaults_to_effective_settings(
+    db: &Database,
+    app_type: &AppType,
+    mut settings: Value,
+) -> Result<Value, AppError> {
+    if !matches!(app_type, AppType::Codex) {
+        return Ok(settings);
+    }
+
+    let config = settings
+        .get("config")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut document = if config.trim().is_empty() {
+        DocumentMut::new()
+    } else {
+        config.parse::<DocumentMut>().map_err(|error| {
+            AppError::Config(format!(
+                "Invalid Codex config.toml while applying global default: {error}"
+            ))
+        })?
+    };
+    let has_model = document
+        .get("model")
+        .and_then(Item::as_str)
+        .is_some_and(|model| !model.trim().is_empty());
+    if !has_model {
+        document["model"] = toml_edit::value(db.get_codex_default_model()?);
+        let object = settings.as_object_mut().ok_or_else(|| {
+            AppError::Config("Codex provider configuration must be an object".to_string())
+        })?;
+        object.insert("config".to_string(), Value::String(document.to_string()));
+    }
+
+    Ok(settings)
 }
 
 pub(crate) fn write_live_with_common_config(
@@ -569,7 +837,57 @@ pub(crate) fn strip_common_config_from_live_settings(
         live_settings
     };
 
+    let backfill_settings =
+        strip_codex_global_default_from_backfill(db, app_type, provider, backfill_settings);
     restore_live_settings_for_provider_backfill(app_type, provider, backfill_settings)
+}
+
+fn strip_codex_global_default_from_backfill(
+    db: &Database,
+    app_type: &AppType,
+    provider: &Provider,
+    mut settings: Value,
+) -> Value {
+    if !matches!(app_type, AppType::Codex) {
+        return settings;
+    }
+
+    let provider_config = provider
+        .settings_config
+        .get("config")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let provider_has_model = provider_config
+        .parse::<DocumentMut>()
+        .ok()
+        .and_then(|document| {
+            document
+                .get("model")
+                .and_then(Item::as_str)
+                .map(str::trim)
+                .map(str::to_string)
+        })
+        .is_some_and(|model| !model.is_empty());
+    if provider_has_model {
+        return settings;
+    }
+
+    let Ok(global_model) = db.get_codex_default_model() else {
+        return settings;
+    };
+    let Some(config) = settings.get("config").and_then(Value::as_str) else {
+        return settings;
+    };
+    let Ok(mut document) = config.parse::<DocumentMut>() else {
+        return settings;
+    };
+    if document.get("model").and_then(Item::as_str).map(str::trim) == Some(global_model.as_str()) {
+        document.remove("model");
+        if let Some(object) = settings.as_object_mut() {
+            object.insert("config".to_string(), Value::String(document.to_string()));
+        }
+    }
+    settings
 }
 
 fn restore_live_settings_for_provider_backfill(
@@ -590,6 +908,20 @@ fn restore_live_settings_for_provider_backfill(
             "Failed to restore Codex provider id while backfilling '{}': {err}",
             provider.id
         );
+    }
+
+    if let Err(err) =
+        crate::codex_config::strip_lite_model_catalog_pointer_from_settings(&mut settings)
+    {
+        log::warn!(
+            "Failed to strip Lite Codex catalog pointer while backfilling '{}': {err}",
+            provider.id
+        );
+    }
+    if let Some(model_catalog) = provider.settings_config.get("modelCatalog") {
+        if let Some(object) = settings.as_object_mut() {
+            object.insert("modelCatalog".to_string(), model_catalog.clone());
+        }
     }
 
     settings
@@ -642,6 +974,7 @@ pub(crate) enum LiveSnapshot {
     Codex {
         auth: Option<Value>,
         config: Option<String>,
+        catalog: Option<Value>,
     },
     Gemini {
         env: Option<HashMap<String, String>>,
@@ -650,6 +983,70 @@ pub(crate) enum LiveSnapshot {
 }
 
 impl LiveSnapshot {
+    pub(crate) fn capture(app_type: &AppType) -> Result<Self, AppError> {
+        match app_type {
+            AppType::Claude => {
+                let path = get_claude_settings_path();
+                let settings = if path.exists() {
+                    Some(read_json_file(&path)?)
+                } else {
+                    None
+                };
+                Ok(Self::Claude { settings })
+            }
+            AppType::Codex => {
+                let auth_path = get_codex_auth_path();
+                let config_path = get_codex_config_path();
+                let catalog_path = get_codex_model_catalog_path();
+                let auth = if auth_path.exists() {
+                    Some(read_json_file(&auth_path)?)
+                } else {
+                    None
+                };
+                let config = if config_path.exists() {
+                    Some(
+                        std::fs::read_to_string(&config_path)
+                            .map_err(|error| AppError::io(&config_path, error))?,
+                    )
+                } else {
+                    None
+                };
+                let catalog = if catalog_path.exists() {
+                    Some(read_json_file(&catalog_path)?)
+                } else {
+                    None
+                };
+                Ok(Self::Codex {
+                    auth,
+                    config,
+                    catalog,
+                })
+            }
+            AppType::Gemini => {
+                use crate::gemini_config::{
+                    get_gemini_env_path, get_gemini_settings_path, read_gemini_env,
+                };
+
+                let env_path = get_gemini_env_path();
+                let env = if env_path.exists() {
+                    Some(read_gemini_env()?)
+                } else {
+                    None
+                };
+                let settings_path = get_gemini_settings_path();
+                let config = if settings_path.exists() {
+                    Some(read_json_file(&settings_path)?)
+                } else {
+                    None
+                };
+                Ok(Self::Gemini { env, config })
+            }
+            _ => Err(AppError::InvalidInput(
+                "Live snapshot capture is not available for this application".to_string(),
+            )),
+        }
+    }
+
     #[allow(dead_code)]
     pub(crate) fn restore(&self) -> Result<(), AppError> {
         match self {
@@ -661,9 +1058,14 @@ impl LiveSnapshot {
                     delete_file(&path)?;
                 }
             }
-            LiveSnapshot::Codex { auth, config } => {
+            LiveSnapshot::Codex {
+                auth,
+                config,
+                catalog,
+            } => {
                 let auth_path = get_codex_auth_path();
                 let config_path = get_codex_config_path();
+                let catalog_path = get_codex_model_catalog_path();
                 if let Some(value) = auth {
                     write_json_file(&auth_path, value)?;
                 } else if auth_path.exists() {
@@ -674,6 +1076,12 @@ impl LiveSnapshot {
                     crate::config::write_text_file(&config_path, text)?;
                 } else if config_path.exists() {
                     delete_file(&config_path)?;
+                }
+
+                if let Some(value) = catalog {
+                    write_json_file(&catalog_path, value)?;
+                } else if catalog_path.exists() {
+                    delete_file(&catalog_path)?;
                 }
             }
             LiveSnapshot::Gemini { env, .. } => {
@@ -732,7 +1140,11 @@ pub(crate) fn write_live_snapshot(app_type: &AppType, provider: &Provider) -> Re
                 AppError::Config("Codex 供应商配置缺少 'config' 字段或不是字符串".to_string())
             })?;
 
-            write_codex_live_atomic_with_stable_provider(auth, Some(config_str))?;
+            write_codex_provider_live_with_model_catalog(
+                &provider.settings_config,
+                auth,
+                config_str,
+            )?;
         }
         AppType::Gemini => {
             // Delegate to write_gemini_live which handles env file writing correctly
@@ -1544,6 +1956,60 @@ mod tests {
         let stripped =
             remove_common_config_from_settings(&AppType::Codex, &applied, snippet).unwrap();
         assert_eq!(stripped, settings);
+    }
+
+    #[test]
+    fn codex_global_default_only_fills_a_missing_effective_model() {
+        let db = Database::memory().expect("memory database");
+        db.set_codex_default_model("global-model")
+            .expect("save global model");
+        let blank = json!({
+            "auth": { "OPENAI_API_KEY": "sentinel" },
+            "config": "model_provider = \"custom\"\n"
+        });
+        let projected = apply_global_defaults_to_effective_settings(&db, &AppType::Codex, blank)
+            .expect("project global model");
+        assert!(projected["config"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("model = \"global-model\""));
+
+        let explicit = json!({
+            "auth": {},
+            "config": "model = \"profile-or-provider-model\"\n"
+        });
+        let projected = apply_global_defaults_to_effective_settings(&db, &AppType::Codex, explicit)
+            .expect("keep explicit model");
+        assert!(projected["config"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("model = \"profile-or-provider-model\""));
+    }
+
+    #[test]
+    fn codex_backfill_does_not_materialize_the_global_default() {
+        let db = Database::memory().expect("memory database");
+        db.set_codex_default_model("global-model")
+            .expect("save global model");
+        let provider = Provider::with_id(
+            "codex-test".to_string(),
+            "Codex Test".to_string(),
+            json!({ "auth": {}, "config": "model_provider = \"custom\"\n" }),
+            None,
+        );
+        let live = json!({
+            "auth": {},
+            "config": "model_provider = \"custom\"\nmodel = \"global-model\"\n"
+        });
+
+        let restored =
+            strip_common_config_from_live_settings(&db, &AppType::Codex, &provider, live);
+        let document = restored["config"]
+            .as_str()
+            .unwrap_or_default()
+            .parse::<DocumentMut>()
+            .expect("parse restored config");
+        assert!(document.get("model").is_none());
     }
 
     #[test]

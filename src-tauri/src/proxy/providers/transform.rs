@@ -1048,16 +1048,9 @@ mod tests {
         });
 
         let result = openai_to_anthropic(input).unwrap();
-        let usage = crate::proxy::usage::parser::TokenUsage::from_claude_response(&result)
-            .expect("converted Anthropic response should parse usage");
-
         assert_eq!(
-            usage.message_id.as_deref(),
+            result.get("id").and_then(|v| v.as_str()),
             Some("chatcmpl-claude-compatible")
-        );
-        assert_eq!(
-            usage.dedup_request_id(),
-            "session:chatcmpl-claude-compatible"
         );
     }
 

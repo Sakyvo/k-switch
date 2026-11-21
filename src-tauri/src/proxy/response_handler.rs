@@ -2,9 +2,6 @@
 //!
 //! 提供流式和非流式响应的统一处理接口
 
-use super::session::ProxySession;
-use super::usage::parser::TokenUsage;
-use super::ProxyError;
 use crate::proxy::sse::{strip_sse_field, take_sse_block};
 use bytes::Bytes;
 use futures::stream::{Stream, StreamExt};
@@ -126,53 +123,9 @@ impl StreamHandler {
         let guard = self.events.lock().await;
         guard.clone()
     }
-
-    /// 从收集的事件中提取 Token 使用量
-    pub async fn extract_usage(&self, session: &ProxySession) -> Option<TokenUsage> {
-        let events = self.get_events().await;
-
-        match session.client_format {
-            super::session::ClientFormat::Claude => TokenUsage::from_claude_stream_events(&events),
-            super::session::ClientFormat::Codex => TokenUsage::from_codex_stream_events(&events),
-            super::session::ClientFormat::Gemini | super::session::ClientFormat::GeminiCli => {
-                TokenUsage::from_gemini_stream_chunks(&events)
-            }
-            _ => None,
-        }
-    }
 }
 
-/// 非流式响应处理器
-#[allow(dead_code)]
-pub struct NonStreamHandler;
-
-#[allow(dead_code)]
-impl NonStreamHandler {
-    /// 处理非流式响应
-    ///
-    /// 克隆响应体用于后台解析，原始响应立即返回
-    pub async fn handle_response(
-        body: &[u8],
-        session: &ProxySession,
-    ) -> Result<Option<TokenUsage>, ProxyError> {
-        let json: Value = serde_json::from_slice(body)
-            .map_err(|e| ProxyError::TransformError(format!("Failed to parse response: {e}")))?;
-
-        let usage = match session.client_format {
-            super::session::ClientFormat::Claude => TokenUsage::from_claude_response(&json),
-            super::session::ClientFormat::Codex => TokenUsage::from_codex_response_adjusted(&json),
-            super::session::ClientFormat::Gemini | super::session::ClientFormat::GeminiCli => {
-                TokenUsage::from_gemini_response(&json)
-            }
-            super::session::ClientFormat::OpenAI => TokenUsage::from_openrouter_response(&json),
-            _ => None,
-        };
-
-        Ok(usage)
-    }
-}
-
-/// 统一响应分发器
+// 统一响应分发器
 #[allow(dead_code)]
 pub struct ResponseDispatcher;
 

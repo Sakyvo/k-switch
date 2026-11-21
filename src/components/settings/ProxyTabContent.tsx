@@ -23,11 +23,14 @@ import type { SettingsFormState } from "@/hooks/useSettings";
 interface ProxyTabContentProps {
   settings: SettingsFormState;
   onAutoSave: (updates: Partial<SettingsFormState>) => Promise<void>;
+  /** 128: 受 pageAnimations 门控的过渡时长（关闭时为 0） */
+  transitionDuration?: number;
 }
 
 export function ProxyTabContent({
   settings,
   onAutoSave,
+  transitionDuration = 0.3,
 }: ProxyTabContentProps) {
   const { t } = useTranslation();
   const [showProxyConfirm, setShowProxyConfirm] = useState(false);
@@ -86,7 +89,7 @@ export function ProxyTabContent({
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
+      transition={{ duration: transitionDuration }}
       className="space-y-4"
     >
       <Accordion type="multiple" defaultValue={[]} className="w-full space-y-4">

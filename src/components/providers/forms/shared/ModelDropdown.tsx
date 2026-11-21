@@ -1,15 +1,13 @@
+import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { ModelSelectDialog } from "@/components/common/ModelSelectDialog";
 import type { FetchedModel } from "@/lib/api/model-fetch";
 
+/**
+ * 098: 原「模型下拉箭头 + DropdownMenu」统一为 ModelSelectDialog 单选弹窗。
+ * 勾选即回填并关闭,底部无按钮。
+ */
 export function ModelDropdown({
   models,
   onSelect,
@@ -17,37 +15,28 @@ export function ModelDropdown({
   models: FetchedModel[];
   onSelect: (id: string) => void;
 }) {
-  const grouped: Record<string, FetchedModel[]> = {};
-  for (const model of models) {
-    const vendor = model.ownedBy || "Other";
-    if (!grouped[vendor]) grouped[vendor] = [];
-    grouped[vendor].push(model);
-  }
-  const vendors = Object.keys(grouped).sort();
+  const [open, setOpen] = useState(false);
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon" className="shrink-0">
-          <ChevronDown className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="max-h-64 overflow-y-auto z-[200]"
+    <>
+      <Button
+        variant="outline"
+        size="icon"
+        className="shrink-0 cursor-pointer"
+        type="button"
+        onClick={() => setOpen(true)}
       >
-        {vendors.map((vendor, vi) => (
-          <div key={vendor}>
-            {vi > 0 && <DropdownMenuSeparator />}
-            <DropdownMenuLabel>{vendor}</DropdownMenuLabel>
-            {grouped[vendor].map((m) => (
-              <DropdownMenuItem key={m.id} onSelect={() => onSelect(m.id)}>
-                {m.id}
-              </DropdownMenuItem>
-            ))}
-          </div>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <ChevronDown className="h-4 w-4" />
+      </Button>
+      <ModelSelectDialog
+        open={open}
+        mode="single"
+        models={models.map((m) => m.id)}
+        onOpenChange={setOpen}
+        onSelect={(ids) => {
+          if (ids[0] !== undefined) onSelect(ids[0]);
+        }}
+      />
+    </>
   );
 }

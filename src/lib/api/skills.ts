@@ -20,6 +20,7 @@ export interface SkillApps {
   opencode: boolean;
   openclaw: boolean;
   hermes: boolean;
+  pi?: boolean;
 }
 
 /** 已安装的 Skill（v3.10.0+ 统一结构） */
@@ -59,6 +60,72 @@ export interface DiscoverableSkill {
   repoOwner: string;
   repoName: string;
   repoBranch: string;
+}
+
+/** Skill 磁盘位置：应用 id，或共享 Skill 位置 */
+export type SkillLocationId =
+  | "claude"
+  | "codex"
+  | "gemini"
+  | "opencode"
+  | "hermes"
+  | "shared";
+
+/** 一个磁盘发现项 */
+export interface DiscoveredSkill {
+  location: SkillLocationId;
+  directory: string;
+  path: string;
+  isSymlink: boolean;
+  linkTarget?: string;
+  contentHash: string;
+  name: string;
+  description?: string;
+}
+
+/** 共享 Skill 位置接管的结果 */
+export interface RetargetReport {
+  retargeted: string[];
+  conflicts: string[];
+  failed: string[];
+  alreadyCompleted: boolean;
+}
+
+/** 分发方式 */
+export type DistributionMode = "copy" | "link";
+
+/** 同名冲突的处理方式 */
+export type ConflictResolution = "keepDestination" | "overwriteWithSource";
+
+/** 一个分发目标 */
+export interface DistributionTarget {
+  location: SkillLocationId;
+  directory?: string;
+  resolution: ConflictResolution;
+}
+
+/** 一次分发的结果 */
+export interface DistributionReport {
+  written: string[];
+  skipped: string[];
+  kept: string[];
+  backupDir: string;
+}
+
+/** 一次彻底删除的结果 */
+export interface DeletionReport {
+  removed: string[];
+  backupDir: string;
+}
+
+/** 内容一致的发现项聚合成的变体 */
+export interface SkillVariant {
+  contentHash: string;
+  name: string;
+  description?: string;
+  instances: DiscoveredSkill[];
+  directories: string[];
+  hasDirectoryDifference: boolean;
 }
 
 /** 未管理的 Skill（用于导入） */
@@ -204,13 +271,6 @@ export const skillsApi = {
     return await invoke("update_skill", { id });
   },
 
-  /** 迁移 Skill 存储位置 */
-  async migrateStorage(
-    target: "cc_switch" | "unified",
-  ): Promise<MigrationResult> {
-    return await invoke("migrate_skill_storage", { target });
-  },
-
   /** 搜索 skills.sh 公共目录 */
   async searchSkillsSh(
     query: string,
@@ -264,6 +324,59 @@ export const skillsApi = {
   /** 删除仓库 */
   async removeRepo(owner: string, name: string): Promise<boolean> {
     return await invoke("remove_skill_repo", { owner, name });
+  },
+
+  // ========== 磁盘发现 ==========
+
+  /** 读取磁盘上的 Skill 变体 */
+  async discoverVariants(): Promise<SkillVariant[]> {
+    return await invoke("discover_skill_variants");
+  },
+
+  /** 开始监听 Skill 磁盘变化，返回监听 id */
+  async watchDiscovery(): Promise<number> {
+    return await invoke("watch_skill_discovery");
+  },
+
+  /** 停止监听 */
+  async unwatchDiscovery(watchId: number): Promise<void> {
+    await invoke("unwatch_skill_discovery", { watchId });
+  },
+
+  /** 执行/重试共享 Skill 位置接管，返回当前状态 */
+  async retryRetarget(): Promise<RetargetReport> {
+    return await invoke("retry_skill_retarget");
+  },
+
+  /** 显式分发一个变体到选定位置 */
+  async distributeVariant(
+    contentHash: string,
+    source: string,
+    targets: DistributionTarget[],
+    mode: DistributionMode,
+  ): Promise<DistributionReport> {
+    return await invoke("distribute_skill_variant_to", {
+      contentHash,
+      source,
+      targets,
+      mode,
+    });
+  },
+
+  /** 从单个位置移除一个实例 */
+  async removeInstance(path: string): Promise<DeletionReport> {
+    return await invoke("remove_skill_instance", { path });
+  },
+
+  /** 彻底删除一个变体在所有应用中的全部磁盘实例 */
+  async deleteVariantEverywhere(
+    contentHash: string,
+    expectedPaths: string[],
+  ): Promise<DeletionReport> {
+    return await invoke("delete_skill_variant_everywhere", {
+      contentHash,
+      expectedPaths,
+    });
   },
 
   // ========== ZIP 安装 ==========

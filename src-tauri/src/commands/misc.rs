@@ -1,15 +1,13 @@
 #![allow(non_snake_case)]
+// Version probing is intentionally disabled on Windows; keep its shared helpers for tests.
+#![cfg_attr(target_os = "windows", allow(dead_code))]
 
-use crate::app_config::AppType;
 use crate::init_status::{InitErrorPayload, SkillsMigrationPayload};
-use crate::services::ProviderService;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::str::FromStr;
+use std::path::Path;
 use tauri::AppHandle;
-use tauri::State;
 use tauri_plugin_opener::OpenerExt;
 
 #[cfg(target_os = "windows")]
@@ -64,18 +62,7 @@ pub async fn check_for_updates(handle: AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-/// 判断是否为便携版（绿色版）运行
-#[tauri::command]
-pub async fn is_portable_mode() -> Result<bool, String> {
-    let exe_path = std::env::current_exe().map_err(|e| format!("获取可执行路径失败: {e}"))?;
-    if let Some(dir) = exe_path.parent() {
-        Ok(dir.join("portable.ini").is_file())
-    } else {
-        Ok(false)
-    }
-}
-
-/// 获取应用启动阶段的初始化错误（若有）。
+/// 获取应用启动阶段的初始化错误(若有)。
 /// 用于前端在早期主动拉取，避免事件订阅竞态导致的提示缺失。
 #[tauri::command]
 pub async fn get_init_error() -> Result<Option<InitErrorPayload>, String> {
@@ -154,7 +141,7 @@ pub async fn get_tool_versions(
     #[cfg(target_os = "windows")]
     {
         let _ = (tools, wsl_shell_by_tool);
-        return Ok(Vec::new());
+        Ok(Vec::new())
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -731,246 +718,9 @@ fn wsl_distro_from_path(path: &Path) -> Option<String> {
 
 /// 打开指定提供商的终端
 ///
-/// 根据提供商配置的环境变量启动一个带有该提供商特定设置的终端
-/// 无需检查是否为当前激活的提供商，任何提供商都可以打开终端
-#[allow(non_snake_case)]
-#[tauri::command]
-pub async fn open_provider_terminal(
-    state: State<'_, crate::store::AppState>,
-    app: String,
-    #[allow(non_snake_case)] providerId: String,
-    cwd: Option<String>,
-) -> Result<bool, String> {
-    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
-    let launch_cwd = resolve_launch_cwd(cwd)?;
-
-    // 获取提供商配置
-    let providers = ProviderService::list(state.inner(), app_type.clone())
-        .map_err(|e| format!("获取提供商列表失败: {e}"))?;
-
-    let provider = providers
-        .get(&providerId)
-        .ok_or_else(|| format!("提供商 {providerId} 不存在"))?;
-
-    // 从提供商配置中提取环境变量
-    let config = &provider.settings_config;
-    let env_vars = extract_env_vars_from_config(config, &app_type);
-
-    // 根据平台启动终端，传入提供商ID用于生成唯一的配置文件名
-    launch_terminal_with_env(env_vars, &providerId, launch_cwd.as_deref())
-        .map_err(|e| format!("启动终端失败: {e}"))?;
-
-    Ok(true)
-}
-
-/// 从提供商配置中提取环境变量
-fn extract_env_vars_from_config(
-    config: &serde_json::Value,
-    app_type: &AppType,
-) -> Vec<(String, String)> {
-    let mut env_vars = Vec::new();
-
-    let Some(obj) = config.as_object() else {
-        return env_vars;
-    };
-
-    // 处理 env 字段（Claude/Gemini 通用）
-    if let Some(env) = obj.get("env").and_then(|v| v.as_object()) {
-        for (key, value) in env {
-            if let Some(str_val) = value.as_str() {
-                env_vars.push((key.clone(), str_val.to_string()));
-            }
-        }
-
-        // 处理 base_url: 根据应用类型添加对应的环境变量
-        let base_url_key = match app_type {
-            AppType::Claude | AppType::ClaudeDesktop => Some("ANTHROPIC_BASE_URL"),
-            AppType::Gemini => Some("GOOGLE_GEMINI_BASE_URL"),
-            _ => None,
-        };
-
-        if let Some(key) = base_url_key {
-            if let Some(url_str) = env.get(key).and_then(|v| v.as_str()) {
-                env_vars.push((key.to_string(), url_str.to_string()));
-            }
-        }
-    }
-
-    // Codex 使用 auth 字段转换为 OPENAI_API_KEY
-    if *app_type == AppType::Codex {
-        if let Some(auth) = obj.get("auth").and_then(|v| v.as_str()) {
-            env_vars.push(("OPENAI_API_KEY".to_string(), auth.to_string()));
-        }
-    }
-
-    // Gemini 使用 api_key 字段转换为 GEMINI_API_KEY
-    if *app_type == AppType::Gemini {
-        if let Some(api_key) = obj.get("api_key").and_then(|v| v.as_str()) {
-            env_vars.push(("GEMINI_API_KEY".to_string(), api_key.to_string()));
-        }
-    }
-
-    env_vars
-}
-
-fn resolve_launch_cwd(cwd: Option<String>) -> Result<Option<PathBuf>, String> {
-    let Some(raw_path) = cwd.filter(|value| !value.trim().is_empty()) else {
-        return Ok(None);
-    };
-
-    if raw_path.contains('\n') || raw_path.contains('\r') {
-        return Err("目录路径包含非法换行符".to_string());
-    }
-
-    let path = Path::new(&raw_path);
-    if !path.exists() {
-        return Err(format!("目录不存在: {raw_path}"));
-    }
-
-    let resolved = std::fs::canonicalize(path).map_err(|e| format!("解析目录失败: {e}"))?;
-    if !resolved.is_dir() {
-        return Err(format!("选择的路径不是文件夹: {}", resolved.display()));
-    }
-
-    // Strip Windows extended-length prefix that canonicalize produces,
-    // as it can break batch scripts and other shell commands.
-    // Special-case \\?\UNC\server\share -> \\server\share for network/WSL paths.
-    #[cfg(target_os = "windows")]
-    let resolved = {
-        let s = resolved.to_string_lossy();
-        if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
-            PathBuf::from(format!(r"\\{unc}"))
-        } else if let Some(stripped) = s.strip_prefix(r"\\?\") {
-            PathBuf::from(stripped)
-        } else {
-            resolved
-        }
-    };
-
-    Ok(Some(resolved))
-}
-
+/// 创建临时脚本并启动终端运行给定命令（hermes dashboard 等）
 /// 创建临时配置文件并启动 claude 终端
 /// 使用 --settings 参数传入提供商特定的 API 配置
-fn launch_terminal_with_env(
-    env_vars: Vec<(String, String)>,
-    provider_id: &str,
-    cwd: Option<&Path>,
-) -> Result<(), String> {
-    let temp_dir = std::env::temp_dir();
-    let config_file = temp_dir.join(format!(
-        "claude_{}_{}.json",
-        provider_id,
-        std::process::id()
-    ));
-
-    // 创建并写入配置文件
-    write_claude_config(&config_file, &env_vars)?;
-
-    #[cfg(target_os = "macos")]
-    {
-        launch_macos_terminal(&config_file, cwd)?;
-        Ok(())
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        launch_linux_terminal(&config_file, cwd)?;
-        Ok(())
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        launch_windows_terminal(&temp_dir, &config_file, cwd)?;
-        return Ok(());
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-    Err("不支持的操作系统".to_string())
-}
-
-/// 写入 claude 配置文件
-fn write_claude_config(
-    config_file: &std::path::Path,
-    env_vars: &[(String, String)],
-) -> Result<(), String> {
-    let mut config_obj = serde_json::Map::new();
-    let mut env_obj = serde_json::Map::new();
-
-    for (key, value) in env_vars {
-        env_obj.insert(key.clone(), serde_json::Value::String(value.clone()));
-    }
-
-    config_obj.insert("env".to_string(), serde_json::Value::Object(env_obj));
-
-    let config_json =
-        serde_json::to_string_pretty(&config_obj).map_err(|e| format!("序列化配置失败: {e}"))?;
-
-    std::fs::write(config_file, config_json).map_err(|e| format!("写入配置文件失败: {e}"))
-}
-
-/// macOS: 根据用户首选终端启动
-#[cfg(target_os = "macos")]
-fn launch_macos_terminal(config_file: &std::path::Path, cwd: Option<&Path>) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let preferred = crate::settings::get_preferred_terminal();
-    let terminal = preferred.as_deref().unwrap_or("terminal");
-
-    let temp_dir = std::env::temp_dir();
-    let script_file = temp_dir.join(format!("cc_switch_launcher_{}.sh", std::process::id()));
-    let config_path = config_file.to_string_lossy();
-    let cd_command = build_shell_cd_command(cwd);
-
-    // Write the shell script to a temp file
-    let script_content = format!(
-        r#"#!/bin/bash
-trap 'rm -f "{config_path}" "{script_file}"' EXIT
-{cd_command}
-echo "Using provider-specific claude config:"
-echo "{config_path}"
-claude --settings "{config_path}"
-exec bash --norc --noprofile
-"#,
-        config_path = config_path,
-        script_file = script_file.display(),
-        cd_command = cd_command,
-    );
-
-    std::fs::write(&script_file, &script_content).map_err(|e| format!("写入启动脚本失败: {e}"))?;
-
-    // Make script executable
-    std::fs::set_permissions(&script_file, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("设置脚本权限失败: {e}"))?;
-
-    // Try the preferred terminal first, fall back to Terminal.app if it fails
-    // Note: Kitty doesn't need the -e flag, others do
-    let result = match terminal {
-        "iterm2" => launch_macos_iterm2(&script_file),
-        "warp" => launch_macos_warp(&script_file),
-        "alacritty" => launch_macos_open_app("Alacritty", &script_file, true),
-        "kitty" => launch_macos_open_app("kitty", &script_file, false),
-        "ghostty" => launch_macos_open_app("Ghostty", &script_file, true),
-        "wezterm" => launch_macos_open_app("WezTerm", &script_file, true),
-        "kaku" => launch_macos_open_app("Kaku", &script_file, true),
-        _ => launch_macos_terminal_app(&script_file), // "terminal" or default
-    };
-
-    // If preferred terminal fails and it's not the default, try Terminal.app as fallback
-    if result.is_err() && terminal != "terminal" {
-        log::warn!(
-            "首选终端 {} 启动失败，回退到 Terminal.app: {:?}",
-            terminal,
-            result.as_ref().err()
-        );
-        return launch_macos_terminal_app(&script_file);
-    }
-
-    result
-}
-
-/// macOS: Terminal.app
-#[cfg(target_os = "macos")]
 fn launch_macos_terminal_app(script_file: &std::path::Path) -> Result<(), String> {
     use std::process::Command;
 
@@ -1148,106 +898,6 @@ fn launch_macos_warp(script_file: &std::path::Path) -> Result<(), String> {
 
 /// Linux: 根据用户首选终端启动
 #[cfg(target_os = "linux")]
-fn launch_linux_terminal(config_file: &std::path::Path, cwd: Option<&Path>) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
-
-    let preferred = crate::settings::get_preferred_terminal();
-
-    // Default terminal list with their arguments
-    let default_terminals = [
-        ("gnome-terminal", vec!["--"]),
-        ("konsole", vec!["-e"]),
-        ("xfce4-terminal", vec!["-e"]),
-        ("mate-terminal", vec!["--"]),
-        ("lxterminal", vec!["-e"]),
-        ("alacritty", vec!["-e"]),
-        ("kitty", vec!["-e"]),
-        ("ghostty", vec!["-e"]),
-    ];
-
-    // Create temp script file
-    let temp_dir = std::env::temp_dir();
-    let script_file = temp_dir.join(format!("cc_switch_launcher_{}.sh", std::process::id()));
-    let config_path = config_file.to_string_lossy();
-    let cd_command = build_shell_cd_command(cwd);
-
-    let script_content = format!(
-        r#"#!/bin/bash
-trap 'rm -f "{config_path}" "{script_file}"' EXIT
-{cd_command}
-echo "Using provider-specific claude config:"
-echo "{config_path}"
-claude --settings "{config_path}"
-exec bash --norc --noprofile
-"#,
-        config_path = config_path,
-        script_file = script_file.display(),
-        cd_command = cd_command,
-    );
-
-    std::fs::write(&script_file, &script_content).map_err(|e| format!("写入启动脚本失败: {e}"))?;
-
-    std::fs::set_permissions(&script_file, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("设置脚本权限失败: {e}"))?;
-
-    // Build terminal list: preferred terminal first (if specified), then defaults
-    let terminals_to_try: Vec<(&str, Vec<&str>)> = if let Some(ref pref) = preferred {
-        // Find the preferred terminal's args from default list
-        let pref_args = default_terminals
-            .iter()
-            .find(|(name, _)| *name == pref.as_str())
-            .map(|(_, args)| args.to_vec())
-            .unwrap_or_else(|| vec!["-e"]); // Default args for unknown terminals
-
-        let mut list = vec![(pref.as_str(), pref_args)];
-        // Add remaining terminals as fallbacks
-        for (name, args) in &default_terminals {
-            if *name != pref.as_str() {
-                list.push((*name, args.to_vec()));
-            }
-        }
-        list
-    } else {
-        default_terminals
-            .iter()
-            .map(|(name, args)| (*name, args.to_vec()))
-            .collect()
-    };
-
-    let mut last_error = String::from("未找到可用的终端");
-
-    for (terminal, args) in terminals_to_try {
-        // Check if terminal exists in common paths
-        let terminal_exists = std::path::Path::new(&format!("/usr/bin/{}", terminal)).exists()
-            || std::path::Path::new(&format!("/bin/{}", terminal)).exists()
-            || std::path::Path::new(&format!("/usr/local/bin/{}", terminal)).exists()
-            || which_command(terminal);
-
-        if terminal_exists {
-            let result = Command::new(terminal)
-                .args(&args)
-                .arg("bash")
-                .arg(script_file.to_string_lossy().as_ref())
-                .spawn();
-
-            match result {
-                Ok(_) => return Ok(()),
-                Err(e) => {
-                    last_error = format!("执行 {} 失败: {}", terminal, e);
-                }
-            }
-        }
-    }
-
-    // Clean up on failure
-    let _ = std::fs::remove_file(&script_file);
-    let _ = std::fs::remove_file(config_file);
-    Err(last_error)
-}
-
-/// Check if a command exists using `which`
-#[cfg(target_os = "linux")]
 fn which_command(cmd: &str) -> bool {
     use std::process::Command;
     Command::new("which")
@@ -1259,112 +909,86 @@ fn which_command(cmd: &str) -> bool {
 
 /// Windows: 根据用户首选终端启动
 #[cfg(target_os = "windows")]
-fn launch_windows_terminal(
-    temp_dir: &std::path::Path,
-    config_file: &std::path::Path,
-    cwd: Option<&Path>,
-) -> Result<(), String> {
+/// 决定 Windows 终端启动 argv：自定义可执行文件 + 协议优先，否则退回首选预设。
+/// 返回 `(argv, label)` —— argv 是传给 `start` 的程序 + 参数，label 用于日志/错误提示。
+///
+/// 当自定义可执行文件设置但启动时不可执行（不存在/不是文件）时返回 None，
+/// 调用方应退回系统默认终端（cmd）且不清除已保存设置。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn resolve_windows_terminal_argv(bat_path: &str) -> Option<(Vec<String>, &'static str)> {
+    use crate::settings::{get_custom_terminal_exe, get_custom_terminal_protocol};
+
+    let exe = get_custom_terminal_exe();
+    let protocol = get_custom_terminal_protocol();
     let preferred = crate::settings::get_preferred_terminal();
-    let terminal = preferred.as_deref().unwrap_or("cmd");
+    let preferred_deref = preferred.as_deref();
+    resolve_windows_terminal_argv_from(bat_path, exe.as_deref(), protocol, preferred_deref)
+}
 
-    let bat_file = temp_dir.join(format!("cc_switch_claude_{}.bat", std::process::id()));
-    let config_path_for_batch = escape_windows_batch_value(&config_file.to_string_lossy());
-    let cwd_command = build_windows_cwd_command(cwd);
+/// 纯函数版本：不去读全局设置存储，由调用方传入当前设置值。
+/// 便于在单测中验证 argv 构造与回退逻辑而不依赖全局状态。
+///
+/// - `custom_exe` / `custom_protocol` / `preferred` 均可为 `None`（表示未设）。
+/// - 自定义可执行文件返回 None 仅当：设置了 `custom_exe` 且路径不可用（不存在/不是文件）。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn resolve_windows_terminal_argv_from(
+    bat_path: &str,
+    custom_exe: Option<&str>,
+    custom_protocol: Option<crate::settings::TerminalProtocol>,
+    preferred: Option<&str>,
+) -> Option<(Vec<String>, &'static str)> {
+    use crate::settings::TerminalProtocol;
 
-    let content = format!(
-        "@echo off
-{cwd_command}
-echo Using provider-specific claude config:
-echo {}
-claude --settings \"{}\"
-del \"{}\" >nul 2>&1
-del \"%~f0\" >nul 2>&1
-",
-        config_path_for_batch,
-        config_path_for_batch,
-        config_path_for_batch,
-        cwd_command = cwd_command,
-    );
+    if let Some(exe) = custom_exe {
+        let exe_path = std::path::Path::new(&exe);
+        // 启动时再次校验：路径必须仍存在且是文件。丢失 → 回退默认终端。
+        if !exe_path.exists() || !exe_path.is_file() {
+            log::warn!(
+                "自定义终端可执行文件已不可用，回退默认终端: {}",
+                exe_path.display()
+            );
+            return None;
+        }
+        let protocol =
+            custom_protocol.unwrap_or_else(|| TerminalProtocol::recommend_from_exe_name(exe));
+        let ps_cmd = format!("& '{}'", bat_path);
+        let (argv, label): (Vec<String>, &'static str) = match protocol {
+            TerminalProtocol::Powershell => (
+                vec![exe.to_string(), "-NoExit".into(), "-Command".into(), ps_cmd],
+                "自定义 PowerShell",
+            ),
+            TerminalProtocol::WindowsTerminal => (
+                vec![exe.to_string(), "cmd".into(), "/K".into(), bat_path.into()],
+                "自定义 Windows Terminal",
+            ),
+            TerminalProtocol::Cmd => (
+                vec![exe.to_string(), "/K".into(), bat_path.into()],
+                "自定义终端",
+            ),
+        };
+        return Some((argv, label));
+    }
 
-    std::fs::write(&bat_file, &content).map_err(|e| format!("写入批处理文件失败: {e}"))?;
-
-    let bat_path = bat_file.to_string_lossy();
+    let terminal = preferred.unwrap_or("cmd");
     let ps_cmd = format!("& '{}'", bat_path);
-
-    // Try the preferred terminal first
-    let result = match terminal {
-        "powershell" => run_windows_start_command(
-            &["powershell", "-NoExit", "-Command", &ps_cmd],
+    match terminal {
+        "powershell" => Some((
+            vec![
+                "powershell".into(),
+                "-NoExit".into(),
+                "-Command".into(),
+                ps_cmd,
+            ],
             "PowerShell",
-        ),
-        "wt" => run_windows_start_command(&["wt", "cmd", "/K", &bat_path], "Windows Terminal"),
-        _ => run_windows_start_command(&["cmd", "/K", &bat_path], "cmd"), // "cmd" or default
-    };
-
-    // If preferred terminal fails and it's not the default, try cmd as fallback
-    if result.is_err() && terminal != "cmd" {
-        log::warn!(
-            "首选终端 {} 启动失败，回退到 cmd: {:?}",
-            terminal,
-            result.as_ref().err()
-        );
-        return run_windows_start_command(&["cmd", "/K", &bat_path], "cmd");
-    }
-
-    result
-}
-
-fn build_shell_cd_command(cwd: Option<&Path>) -> String {
-    cwd.map(|dir| {
-        format!(
-            "cd {} || exit 1\n",
-            shell_single_quote(&dir.to_string_lossy())
-        )
-    })
-    .unwrap_or_default()
-}
-
-fn shell_single_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
-
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn is_windows_unc_path(path: &str) -> bool {
-    path.starts_with(r"\\")
-}
-
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn build_windows_cwd_command_str(path: &str) -> String {
-    let escaped = escape_windows_batch_value(path);
-
-    if is_windows_unc_path(path) {
-        // `cmd.exe` cannot make a UNC path current via `cd`; `pushd` maps it first.
-        format!("pushd \"{escaped}\" || exit /b 1\r\n")
-    } else {
-        format!("cd /d \"{escaped}\" || exit /b 1\r\n")
+        )),
+        "wt" => Some((
+            vec!["wt".into(), "cmd".into(), "/K".into(), bat_path.into()],
+            "Windows Terminal",
+        )),
+        _ => Some((vec!["cmd".into(), "/K".into(), bat_path.into()], "cmd")),
     }
 }
 
-#[cfg(target_os = "windows")]
-fn build_windows_cwd_command(cwd: Option<&Path>) -> String {
-    cwd.map(|dir| build_windows_cwd_command_str(&dir.to_string_lossy()))
-        .unwrap_or_default()
-}
-
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn escape_windows_batch_value(value: &str) -> String {
-    value
-        .replace('^', "^^")
-        .replace('%', "%%")
-        .replace('&', "^&")
-        .replace('|', "^|")
-        .replace('<', "^<")
-        .replace('>', "^>")
-        .replace('(', "^(")
-        .replace(')', "^)")
-}
-/// Windows: Run a start command with common error handling
-#[cfg(target_os = "windows")]
 fn run_windows_start_command(args: &[&str], terminal_name: &str) -> Result<(), String> {
     use std::process::Command;
 
@@ -1390,10 +1014,40 @@ fn run_windows_start_command(args: &[&str], terminal_name: &str) -> Result<(), S
     Ok(())
 }
 
+/// `run_windows_start_command` 的拥有所有权变体：用于自定义可执行文件路径
+/// （路径以 `String` 形式携带，无法静态借用）。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn run_windows_start_command_argv(
+    argv: Vec<String>,
+    terminal_name: &str,
+) -> Result<(), String> {
+    use std::process::Command;
+
+    let mut full_args = vec!["/C".to_string(), "start".to_string()];
+    full_args.extend(argv);
+
+    let output = Command::new("cmd")
+        .args(&full_args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("启动 {} 失败: {e}", terminal_name))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "{} 启动失败 (exit code: {:?}): {}",
+            terminal_name,
+            output.status.code(),
+            stderr
+        ));
+    }
+
+    Ok(())
+}
+///
 /// 打开用户首选终端并在其中执行一条命令行。脚本尾部 `read -n 1` / `pause`
 /// 是刻意设计的——让命令退出后窗口不要瞬间关闭，用户才看得到 `command
 /// not found` / `ModuleNotFoundError` 这类诊断信息。
-///
 /// **Security**：`command_line` 会被原样拼进 shell/batch 脚本，调用方必须
 /// 保证它是可信字符串（当前只由后端硬编码调用）。
 pub(crate) fn launch_terminal_running(command_line: &str, label: &str) -> Result<(), String> {
@@ -1524,9 +1178,6 @@ read -n 1 -s
 
     #[cfg(target_os = "windows")]
     {
-        let preferred = crate::settings::get_preferred_terminal();
-        let terminal = preferred.as_deref().unwrap_or("cmd");
-
         let bat_file = temp_dir.join(format!("cc_switch_{}_{}.bat", label, pid));
         let content = format!(
             "@echo off\r\necho [cc-switch] Starting: {cmd}\r\necho.\r\n{cmd}\r\necho.\r\necho [cc-switch] Command exited. Press any key to close.\r\npause >nul\r\ndel \"%~f0\" >nul 2>&1\r\n",
@@ -1534,25 +1185,29 @@ read -n 1 -s
         );
         std::fs::write(&bat_file, &content).map_err(|e| format!("写入批处理文件失败: {e}"))?;
 
-        let bat_path = bat_file.to_string_lossy();
-        let ps_cmd = format!("& '{}'", bat_path);
+        let bat_path = bat_file.to_string_lossy().to_string();
 
-        let result = match terminal {
-            "powershell" => run_windows_start_command(
-                &["powershell", "-NoExit", "-Command", &ps_cmd],
-                "PowerShell",
+        let resolved = crate::commands::resolve_windows_terminal_argv(&bat_path);
+        let used_label = resolved.as_ref().map(|(_, label)| *label).unwrap_or("cmd");
+        let result = match &resolved {
+            Some((argv, label)) => {
+                crate::commands::run_windows_start_command_argv(argv.clone(), label)
+            }
+            None => crate::commands::run_windows_start_command_argv(
+                vec!["cmd".into(), "/K".into(), bat_path.clone()],
+                "cmd",
             ),
-            "wt" => run_windows_start_command(&["wt", "cmd", "/K", &bat_path], "Windows Terminal"),
-            _ => run_windows_start_command(&["cmd", "/K", &bat_path], "cmd"),
         };
 
-        let final_result = if result.is_err() && terminal != "cmd" {
+        let final_result = if result.is_err() && used_label != "cmd" {
             log::warn!(
-                "首选终端 {} 启动失败，回退到 cmd: {:?}",
-                terminal,
+                "{used_label} 启动失败，回退到 cmd: {:?}",
                 result.as_ref().err()
             );
-            run_windows_start_command(&["cmd", "/K", &bat_path], "cmd")
+            crate::commands::run_windows_start_command_argv(
+                vec!["cmd".into(), "/K".into(), bat_path],
+                "cmd",
+            )
         } else {
             result
         };
@@ -1721,37 +1376,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn resolve_launch_cwd_accepts_existing_directory() {
-        let resolved =
-            resolve_launch_cwd(Some(std::env::temp_dir().to_string_lossy().into_owned()))
-                .expect("temp dir should resolve")
-                .expect("temp dir should be present");
-
-        assert!(resolved.is_dir());
-    }
-
-    #[test]
-    fn resolve_launch_cwd_rejects_missing_directory() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock should be after epoch")
-            .as_nanos();
-        let missing = std::env::temp_dir().join(format!("cc-switch-missing-{unique}"));
-
-        let error = resolve_launch_cwd(Some(missing.to_string_lossy().into_owned()))
-            .expect_err("missing directory should fail");
-
-        assert!(error.contains("目录不存在"));
-    }
-
-    #[test]
-    fn build_shell_cd_command_quotes_spaces_and_single_quotes() {
-        let command = build_shell_cd_command(Some(Path::new("/tmp/project O'Brien")));
-
-        assert_eq!(command, "cd '/tmp/project O'\"'\"'Brien' || exit 1\n");
-    }
-
     #[cfg(target_os = "macos")]
     #[test]
     fn iterm2_applescript_cold_start_avoids_current_window_before_one_exists() {
@@ -1789,30 +1413,123 @@ mod tests {
         assert!(running_branch.contains("create tab with default profile"));
     }
 
-    #[test]
-    fn build_windows_cwd_command_str_uses_cd_for_drive_paths() {
-        let command = build_windows_cwd_command_str(r"C:\work\repo");
+    mod custom_terminal_resolver {
+        use super::super::*;
+        use crate::settings::TerminalProtocol;
 
-        assert_eq!(command, "cd /d \"C:\\work\\repo\" || exit /b 1\r\n");
-    }
+        const BAT: &str = "C:\\Temp\\cc.bat";
 
-    #[test]
-    fn build_windows_cwd_command_str_uses_pushd_for_unc_paths() {
-        let command = build_windows_cwd_command_str(r"\\wsl$\Ubuntu\home\coder\repo");
+        #[test]
+        fn no_settings_falls_back_to_cmd() {
+            // 没有任何终端设置 → cmd /K <bat>。
+            let (argv, label) =
+                resolve_windows_terminal_argv_from(BAT, None, None, None).expect("resolved");
+            assert_eq!(label, "cmd");
+            assert_eq!(argv, vec!["cmd".to_string(), "/K".into(), BAT.into()]);
+        }
 
-        assert_eq!(
-            command,
-            "pushd \"\\\\wsl$\\Ubuntu\\home\\coder\\repo\" || exit /b 1\r\n"
-        );
-    }
+        #[test]
+        fn preferred_powershell_overrides_default() {
+            let (argv, label) =
+                resolve_windows_terminal_argv_from(BAT, None, None, Some("powershell"))
+                    .expect("resolved");
+            assert_eq!(label, "PowerShell");
+            assert_eq!(argv[0], "powershell");
+            assert_eq!(argv[1], "-NoExit");
+            assert_eq!(argv[2], "-Command");
+            assert!(argv[3].contains(BAT));
+        }
 
-    #[test]
-    fn build_windows_cwd_command_str_escapes_batch_metacharacters() {
-        let command = build_windows_cwd_command_str(r"\\server\share\100%&(test)");
+        #[test]
+        fn preferred_wt_overrides_default() {
+            let (argv, label) =
+                resolve_windows_terminal_argv_from(BAT, None, None, Some("wt")).expect("resolved");
+            assert_eq!(label, "Windows Terminal");
+            assert_eq!(
+                argv,
+                vec!["wt".to_string(), "cmd".into(), "/K".into(), BAT.into()]
+            );
+        }
 
-        assert_eq!(
-            command,
-            "pushd \"\\\\server\\share\\100%%^&^(test^)\" || exit /b 1\r\n"
-        );
+        #[test]
+        fn custom_exe_returns_none_when_path_missing() {
+            // 自定义可执行文件路径不存在 → None → 调用方退回系统默认终端。
+            let resolved =
+                resolve_windows_terminal_argv_from(BAT, Some("C:\\missing\\term.exe"), None, None);
+            assert!(resolved.is_none());
+        }
+
+        #[test]
+        fn custom_exe_with_explicit_protocol_builds_argv() {
+            // 用一个真实存在的文件充当可执行文件路径，验证 argv 构造。
+            let exe = std::env::temp_dir()
+                .join(format!("cc_switch_resolver_ok_{}.exe", std::process::id()));
+            std::fs::write(&exe, b"x").unwrap();
+
+            let (argv, label) = resolve_windows_terminal_argv_from(
+                BAT,
+                Some(exe.to_string_lossy().as_ref()),
+                Some(TerminalProtocol::WindowsTerminal),
+                None,
+            )
+            .expect("resolved");
+            assert_eq!(label, "自定义 Windows Terminal");
+            assert_eq!(argv[0], exe.to_string_lossy().to_string());
+            assert_eq!(argv[1], "cmd");
+            assert_eq!(argv[2], "/K");
+            assert_eq!(argv[3], BAT);
+
+            let _ = std::fs::remove_file(&exe);
+        }
+
+        #[test]
+        fn custom_exe_protocol_recommended_when_unspecified_cmd() {
+            // 未指定协议 → 从文件名推断；未识别可执行后缀 → Cmd。
+            let exe = std::env::temp_dir()
+                .join(format!("cc_switch_resolver_rec_{}.exe", std::process::id()));
+            std::fs::write(&exe, b"x").unwrap();
+
+            let (argv, label) = resolve_windows_terminal_argv_from(
+                BAT,
+                Some(exe.to_string_lossy().as_ref()),
+                None,
+                None,
+            )
+            .expect("resolved");
+            assert_eq!(label, "自定义终端");
+            assert_eq!(argv[1], "/K");
+            assert_eq!(argv[2], BAT);
+
+            let _ = std::fs::remove_file(&exe);
+        }
+
+        #[test]
+        fn custom_exe_protocol_recommended_for_powershell_name() {
+            // 文件名含 powershell → 推荐 PowerShell，即便用户未显式选协议。
+            let exe = std::env::temp_dir().join(format!(
+                "cc_switch_resolver_pwsh_{}.exe",
+                std::process::id()
+            ));
+            std::fs::write(&exe, b"x").unwrap();
+            // 文件名常重命名为不同名字，这里直接用含 powershell 的名字。
+            let ps_exe =
+                std::env::temp_dir().join(format!("powershell_{}.exe", std::process::id()));
+            std::fs::write(&ps_exe, b"x").unwrap();
+
+            let (argv, label) = resolve_windows_terminal_argv_from(
+                BAT,
+                Some(ps_exe.to_string_lossy().as_ref()),
+                None,
+                None,
+            )
+            .expect("resolved");
+            assert_eq!(label, "自定义 PowerShell");
+            assert_eq!(argv[1], "-NoExit");
+            assert_eq!(argv[2], "-Command");
+
+            let _ = std::fs::remove_file(&ps_exe);
+            // 清理多余备件
+            let _ = std::fs::remove_file(&exe);
+        }
     }
 }

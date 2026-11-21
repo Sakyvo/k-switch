@@ -283,8 +283,6 @@ impl OmoService {
             sort_index: None,
             notes: None,
             meta: None,
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         };
 

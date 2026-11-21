@@ -1,10 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { Provider, CustomEndpoint, UniversalProvider } from "@/types";
 import type { AppId } from "@/lib/api";
 import { universalProvidersApi } from "@/lib/api";
@@ -41,12 +42,12 @@ export function AddProviderDialog({
   onSubmit,
 }: AddProviderDialogProps) {
   const { t } = useTranslation();
-  // OpenCode and OpenClaw don't support universal providers
-  const showUniversalTab =
-    appId !== "opencode" &&
-    appId !== "openclaw" &&
-    appId !== "hermes" &&
-    appId !== "claude-desktop";
+  // OpenCode and OpenClaw don't support universal providers.
+  // The focused add flow offers only Custom + the application's official
+  // preset, so the cross-app universal tab is not surfaced here.
+  const showUniversalTab = false;
+  const tracksProfileDraft =
+    appId === "claude" || appId === "codex" || appId === "gemini";
   const [activeTab, setActiveTab] = useState<"app-specific" | "universal">(
     "app-specific",
   );
@@ -54,6 +55,21 @@ export function AddProviderDialog({
   const [selectedUniversalPreset, setSelectedUniversalPreset] =
     useState<UniversalProviderPreset | null>(null);
   const [isFormSubmitting, setIsFormSubmitting] = useState(false);
+  const [isProviderDraftDirty, setIsProviderDraftDirty] = useState(false);
+  const [showDiscardWarning, setShowDiscardWarning] = useState(false);
+
+  useEffect(() => {
+    setIsProviderDraftDirty(false);
+    setShowDiscardWarning(false);
+  }, [appId, open]);
+
+  const requestClose = useCallback(() => {
+    if (tracksProfileDraft && isProviderDraftDirty) {
+      setShowDiscardWarning(true);
+      return;
+    }
+    onOpenChange(false);
+  }, [isProviderDraftDirty, onOpenChange, tracksProfileDraft]);
 
   const handleUniversalProviderSave = useCallback(
     async (provider: UniversalProvider) => {
@@ -100,11 +116,8 @@ export function AddProviderDialog({
         suggestedDefaults?: OpenClawSuggestedDefaults;
       } = {
         name: values.name.trim(),
-        notes: values.notes?.trim() || undefined,
-        websiteUrl: values.websiteUrl?.trim() || undefined,
+        // 088：websiteUrl 被废弃，保存路径不再写入
         settingsConfig: parsedConfig,
-        icon: values.icon?.trim() || undefined,
-        iconColor: values.iconColor?.trim() || undefined,
         ...(values.presetCategory ? { category: values.presetCategory } : {}),
         ...(values.meta ? { meta: values.meta } : {}),
       };
@@ -260,6 +273,7 @@ export function AddProviderDialog({
       }
 
       await onSubmit(providerData);
+      setIsProviderDraftDirty(false);
       onOpenChange(false);
     },
     [appId, onSubmit, onOpenChange],
@@ -270,7 +284,7 @@ export function AddProviderDialog({
       <>
         <Button
           variant="outline"
-          onClick={() => onOpenChange(false)}
+          onClick={requestClose}
           className="border-border/20 hover:bg-accent hover:text-accent-foreground"
         >
           {t("common.cancel")}
@@ -289,7 +303,7 @@ export function AddProviderDialog({
       <>
         <Button
           variant="outline"
-          onClick={() => onOpenChange(false)}
+          onClick={requestClose}
           className="border-border/20 hover:bg-accent hover:text-accent-foreground"
         >
           {t("common.cancel")}
@@ -307,8 +321,9 @@ export function AddProviderDialog({
   return (
     <FullScreenPanel
       isOpen={open}
-      title={t("provider.addNewProvider")}
-      onClose={() => onOpenChange(false)}
+      title={t("provider.addProviderNamed", { app: t(`apps.${appId}`) })}
+      onClose={requestClose}
+      showCloseButton
       footer={footer}
     >
       {showUniversalTab ? (
@@ -330,8 +345,11 @@ export function AddProviderDialog({
               appId={appId}
               submitLabel={t("common.add")}
               onSubmit={handleSubmit}
-              onCancel={() => onOpenChange(false)}
+              onCancel={requestClose}
               onSubmittingChange={setIsFormSubmitting}
+              onDirtyChange={
+                tracksProfileDraft ? setIsProviderDraftDirty : undefined
+              }
               showButtons={false}
             />
           </TabsContent>
@@ -346,8 +364,11 @@ export function AddProviderDialog({
           appId={appId}
           submitLabel={t("common.add")}
           onSubmit={handleSubmit}
-          onCancel={() => onOpenChange(false)}
+          onCancel={requestClose}
           onSubmittingChange={setIsFormSubmitting}
+          onDirtyChange={
+            tracksProfileDraft ? setIsProviderDraftDirty : undefined
+          }
           showButtons={false}
         />
       )}
@@ -360,6 +381,22 @@ export function AddProviderDialog({
           initialPreset={selectedUniversalPreset}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={showDiscardWarning}
+        variant="destructive"
+        zIndex="top"
+        title={t("providerForm.unsavedExitTitle")}
+        message={t("providerForm.unsavedExitMessage")}
+        confirmText={t("providerForm.discardChanges")}
+        cancelText={t("providerForm.continueEditing")}
+        onConfirm={() => {
+          setShowDiscardWarning(false);
+          setIsProviderDraftDirty(false);
+          onOpenChange(false);
+        }}
+        onCancel={() => setShowDiscardWarning(false)}
+      />
     </FullScreenPanel>
   );
 }

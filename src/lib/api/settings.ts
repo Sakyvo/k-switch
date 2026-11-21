@@ -9,6 +9,14 @@ export interface ConfigTransferResult {
   backupId?: string;
 }
 
+export interface PiModelProfilesSnapshot {
+  markdown: string;
+  source: "builtin" | "remote";
+  entryCount: number;
+  lastFetchedAt: string | null;
+  error: string | null;
+}
+
 export interface WebDavTestResult {
   success: boolean;
   message?: string;
@@ -35,8 +43,12 @@ export const settingsApi = {
     await invoke("check_for_updates");
   },
 
-  async isPortable(): Promise<boolean> {
-    return await invoke("is_portable_mode");
+  async getDataDir(): Promise<string | null> {
+    return await invoke("get_app_config_dir");
+  },
+
+  async getDataDirFallbackReason(): Promise<string | null> {
+    return await invoke("get_data_dir_fallback_reason");
   },
 
   async getConfigDir(appId: AppId): Promise<string> {
@@ -47,8 +59,40 @@ export const settingsApi = {
     await invoke("open_config_folder", { app: appId });
   },
 
+  /** pi 模型画像目录快照（ADR 0015） */
+  async getPiModelProfilesSnapshot(): Promise<PiModelProfilesSnapshot> {
+    return await invoke("get_pi_model_profiles_snapshot");
+  },
+
+  /** 手动检查画像目录更新（忽略 24h 窗口） */
+  async refreshPiModelProfiles(): Promise<PiModelProfilesSnapshot> {
+    return await invoke("refresh_pi_model_profiles");
+  },
+
+  /** 恢复内置版本：删缓存 + 切回种子 + 关闭自动更新 */
+  async restoreBuiltinPiModelProfiles(): Promise<PiModelProfilesSnapshot> {
+    return await invoke("restore_builtin_pi_model_profiles");
+  },
+
+  async getPiConfigDir(): Promise<string> {
+    return await invoke("get_pi_config_dir");
+  },
+
   async pickDirectory(defaultPath?: string): Promise<string | null> {
     return await invoke("pick_directory", { defaultPath });
+  },
+
+  /** 106：检查本地目录是否存在（配置目录页只显示存在的 harness） */
+  async directoryExists(path: string): Promise<boolean> {
+    return await invoke("directory_exists", { path });
+  },
+
+  async openDirectoryPath(path: string): Promise<void> {
+    await invoke("open_directory_path", { path });
+  },
+
+  async pickExecutableFile(defaultPath?: string): Promise<string | null> {
+    return await invoke("pick_executable_file", { defaultPath });
   },
 
   async selectConfigDirectory(defaultPath?: string): Promise<string | null> {
@@ -65,14 +109,6 @@ export const settingsApi = {
 
   async openAppConfigFolder(): Promise<void> {
     await invoke("open_app_config_folder");
-  },
-
-  async getAppConfigDirOverride(): Promise<string | null> {
-    return await invoke("get_app_config_dir_override");
-  },
-
-  async setAppConfigDirOverride(path: string | null): Promise<boolean> {
-    return await invoke("set_app_config_dir_override", { path });
   },
 
   async applyClaudePluginConfig(options: {

@@ -166,14 +166,14 @@ export const OPENCODE_PRESET_MODEL_VARIANTS: Record<
   ],
   "@ai-sdk/amazon-bedrock": [
     {
-      id: "global.anthropic.claude-opus-4-7",
+      id: "global.anthropic.claude-opus-5-5",
       name: "Claude Opus 4.7",
       contextLimit: 1000000,
       outputLimit: 128000,
       modalities: { input: ["text", "image", "pdf"], output: ["text"] },
     },
     {
-      id: "global.anthropic.claude-sonnet-4-6",
+      id: "global.anthropic.claude-sonnet-5-5",
       name: "Claude Sonnet 4.6",
       contextLimit: 1000000,
       outputLimit: 64000,
@@ -234,7 +234,7 @@ export const OPENCODE_PRESET_MODEL_VARIANTS: Record<
       },
     },
     {
-      id: "claude-opus-4-7",
+      id: "claude-opus-5-5",
       name: "Claude Opus 4.7",
       contextLimit: 1000000,
       outputLimit: 128000,
@@ -310,8 +310,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
       },
     },
     category: "aggregator",
@@ -947,8 +947,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
       },
     },
     category: "aggregator",
@@ -975,8 +975,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
       },
     },
     category: "aggregator",
@@ -1116,8 +1116,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-opus-4-7": { name: "claude-opus-4-7" },
-        "claude-sonnet-4-6": { name: "claude-sonnet-4-6" },
+        "claude-opus-5-5": { name: "claude-opus-5-5" },
+        "claude-sonnet-5-5": { name: "claude-sonnet-5-5" },
         "claude-haiku-4-5-20251001": { name: "claude-haiku-4-5-20251001" },
       },
     },
@@ -1145,8 +1145,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
       },
     },
     category: "third_party",
@@ -1174,8 +1174,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
       },
     },
     category: "third_party",
@@ -1204,8 +1204,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
       },
     },
     category: "third_party",
@@ -1293,8 +1293,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
         "claude-haiku-4-5": { name: "Claude Haiku 4.5" },
       },
     },
@@ -1323,8 +1323,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
         "claude-haiku-4-5": { name: "Claude Haiku 4.5" },
       },
     },
@@ -1353,8 +1353,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
       },
     },
     category: "third_party",
@@ -1383,8 +1383,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
       },
     },
     category: "third_party",
@@ -1413,8 +1413,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
       },
     },
     category: "third_party",
@@ -1443,8 +1443,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
       },
     },
     category: "third_party",
@@ -1473,8 +1473,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
       },
     },
     category: "third_party",
@@ -1502,8 +1502,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "claude-opus-4-7": { name: "Claude Opus 4.7" },
-        "claude-sonnet-4-6": { name: "Claude Sonnet 4.6" },
+        "claude-opus-5-5": { name: "Claude Opus 4.7" },
+        "claude-sonnet-5-5": { name: "Claude Sonnet 4.6" },
       },
     },
     category: "third_party",
@@ -1589,8 +1589,8 @@ export const opencodeProviderPresets: OpenCodeProviderPreset[] = [
         setCacheKey: true,
       },
       models: {
-        "global.anthropic.claude-opus-4-7": { name: "Claude Opus 4.7" },
-        "global.anthropic.claude-sonnet-4-6": {
+        "global.anthropic.claude-opus-5-5": { name: "Claude Opus 4.7" },
+        "global.anthropic.claude-sonnet-5-5": {
           name: "Claude Sonnet 4.6",
         },
         "global.anthropic.claude-haiku-4-5-20251001-v1:0": {

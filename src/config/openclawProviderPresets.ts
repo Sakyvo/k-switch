@@ -69,13 +69,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -95,12 +95,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "shengsuanyun/claude-opus-4-7",
-        fallbacks: ["shengsuanyun/claude-sonnet-4-6"],
+        primary: "shengsuanyun/claude-opus-5-5",
+        fallbacks: ["shengsuanyun/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "shengsuanyun/claude-opus-4-7": { alias: "Opus" },
-        "shengsuanyun/claude-sonnet-4-6": { alias: "Sonnet" },
+        "shengsuanyun/claude-opus-5-5": { alias: "Opus" },
+        "shengsuanyun/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -774,13 +774,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -799,12 +799,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "aihubmix/claude-opus-4-7",
-        fallbacks: ["aihubmix/claude-sonnet-4-6"],
+        primary: "aihubmix/claude-opus-5-5",
+        fallbacks: ["aihubmix/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "aihubmix/claude-opus-4-7": { alias: "Opus" },
-        "aihubmix/claude-sonnet-4-6": { alias: "Sonnet" },
+        "aihubmix/claude-opus-5-5": { alias: "Opus" },
+        "aihubmix/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -818,13 +818,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -843,12 +843,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "dmxapi/claude-opus-4-7",
-        fallbacks: ["dmxapi/claude-sonnet-4-6"],
+        primary: "dmxapi/claude-opus-5-5",
+        fallbacks: ["dmxapi/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "dmxapi/claude-opus-4-7": { alias: "Opus" },
-        "dmxapi/claude-sonnet-4-6": { alias: "Sonnet" },
+        "dmxapi/claude-opus-5-5": { alias: "Opus" },
+        "dmxapi/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -862,12 +862,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
         },
@@ -891,11 +891,11 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "claudecn/claude-sonnet-4-6",
+        primary: "claudecn/claude-sonnet-5-5",
       },
       modelCatalog: {
-        "claudecn/claude-opus-4-7": { alias: "Opus" },
-        "claudecn/claude-sonnet-4-6": { alias: "Sonnet" },
+        "claudecn/claude-opus-5-5": { alias: "Opus" },
+        "claudecn/claude-sonnet-5-5": { alias: "Sonnet" },
         "claudecn/claude-haiku-4-5": { alias: "Haiku" },
       },
     },
@@ -910,12 +910,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
         },
@@ -939,11 +939,11 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "runapi/claude-sonnet-4-6",
+        primary: "runapi/claude-sonnet-5-5",
       },
       modelCatalog: {
-        "runapi/claude-opus-4-7": { alias: "Opus" },
-        "runapi/claude-sonnet-4-6": { alias: "Sonnet" },
+        "runapi/claude-opus-5-5": { alias: "Opus" },
+        "runapi/claude-sonnet-5-5": { alias: "Sonnet" },
         "runapi/claude-haiku-4-5": { alias: "Haiku" },
       },
     },
@@ -1244,14 +1244,14 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
-          name: "claude-opus-4-7",
+          id: "claude-opus-5-5",
+          name: "claude-opus-5-5",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
-          name: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
+          name: "claude-sonnet-5-5",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
         },
@@ -1274,12 +1274,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "pipellm/claude-opus-4-7",
-        fallbacks: ["pipellm/claude-sonnet-4-6"],
+        primary: "pipellm/claude-opus-5-5",
+        fallbacks: ["pipellm/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "pipellm/claude-opus-4-7": { alias: "Opus" },
-        "pipellm/claude-sonnet-4-6": { alias: "Sonnet" },
+        "pipellm/claude-opus-5-5": { alias: "Opus" },
+        "pipellm/claude-sonnet-5-5": { alias: "Sonnet" },
         "pipellm/claude-haiku-4-5-20251001": { alias: "Haiku" },
       },
     },
@@ -1296,13 +1296,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1322,12 +1322,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "packycode/claude-opus-4-7",
-        fallbacks: ["packycode/claude-sonnet-4-6"],
+        primary: "packycode/claude-opus-5-5",
+        fallbacks: ["packycode/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "packycode/claude-opus-4-7": { alias: "Opus" },
-        "packycode/claude-sonnet-4-6": { alias: "Sonnet" },
+        "packycode/claude-opus-5-5": { alias: "Opus" },
+        "packycode/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1341,13 +1341,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1368,12 +1368,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "cubence/claude-opus-4-7",
-        fallbacks: ["cubence/claude-sonnet-4-6"],
+        primary: "cubence/claude-opus-5-5",
+        fallbacks: ["cubence/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "cubence/claude-opus-4-7": { alias: "Opus" },
-        "cubence/claude-sonnet-4-6": { alias: "Sonnet" },
+        "cubence/claude-opus-5-5": { alias: "Opus" },
+        "cubence/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1387,13 +1387,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1414,12 +1414,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "aigocode/claude-opus-4-7",
-        fallbacks: ["aigocode/claude-sonnet-4-6"],
+        primary: "aigocode/claude-opus-5-5",
+        fallbacks: ["aigocode/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "aigocode/claude-opus-4-7": { alias: "Opus" },
-        "aigocode/claude-sonnet-4-6": { alias: "Sonnet" },
+        "aigocode/claude-opus-5-5": { alias: "Opus" },
+        "aigocode/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1433,13 +1433,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1460,12 +1460,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "rightcode/claude-opus-4-7",
-        fallbacks: ["rightcode/claude-sonnet-4-6"],
+        primary: "rightcode/claude-opus-5-5",
+        fallbacks: ["rightcode/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "rightcode/claude-opus-4-7": { alias: "Opus" },
-        "rightcode/claude-sonnet-4-6": { alias: "Sonnet" },
+        "rightcode/claude-opus-5-5": { alias: "Opus" },
+        "rightcode/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1479,13 +1479,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1506,12 +1506,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "aicodemirror/claude-opus-4-7",
-        fallbacks: ["aicodemirror/claude-sonnet-4-6"],
+        primary: "aicodemirror/claude-opus-5-5",
+        fallbacks: ["aicodemirror/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "aicodemirror/claude-opus-4-7": { alias: "Opus" },
-        "aicodemirror/claude-sonnet-4-6": { alias: "Sonnet" },
+        "aicodemirror/claude-opus-5-5": { alias: "Opus" },
+        "aicodemirror/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1525,13 +1525,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1552,12 +1552,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "aicoding/claude-opus-4-7",
-        fallbacks: ["aicoding/claude-sonnet-4-6"],
+        primary: "aicoding/claude-opus-5-5",
+        fallbacks: ["aicoding/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "aicoding/claude-opus-4-7": { alias: "Opus" },
-        "aicoding/claude-sonnet-4-6": { alias: "Sonnet" },
+        "aicoding/claude-opus-5-5": { alias: "Opus" },
+        "aicoding/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1571,13 +1571,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1598,12 +1598,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "crazyrouter/claude-opus-4-7",
-        fallbacks: ["crazyrouter/claude-sonnet-4-6"],
+        primary: "crazyrouter/claude-opus-5-5",
+        fallbacks: ["crazyrouter/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "crazyrouter/claude-opus-4-7": { alias: "Opus" },
-        "crazyrouter/claude-sonnet-4-6": { alias: "Sonnet" },
+        "crazyrouter/claude-opus-5-5": { alias: "Opus" },
+        "crazyrouter/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1617,13 +1617,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1644,12 +1644,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "sssaicode/claude-opus-4-7",
-        fallbacks: ["sssaicode/claude-sonnet-4-6"],
+        primary: "sssaicode/claude-opus-5-5",
+        fallbacks: ["sssaicode/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "sssaicode/claude-opus-4-7": { alias: "Opus" },
-        "sssaicode/claude-sonnet-4-6": { alias: "Sonnet" },
+        "sssaicode/claude-opus-5-5": { alias: "Opus" },
+        "sssaicode/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1665,7 +1665,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
@@ -1686,10 +1686,10 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "compshare/claude-opus-4-7",
+        primary: "compshare/claude-opus-5-5",
       },
       modelCatalog: {
-        "compshare/claude-opus-4-7": { alias: "Opus" },
+        "compshare/claude-opus-5-5": { alias: "Opus" },
       },
     },
   },
@@ -1705,7 +1705,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
@@ -1726,10 +1726,10 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "compshare-coding/claude-opus-4-7",
+        primary: "compshare-coding/claude-opus-5-5",
       },
       modelCatalog: {
-        "compshare-coding/claude-opus-4-7": { alias: "Opus" },
+        "compshare-coding/claude-opus-5-5": { alias: "Opus" },
       },
     },
   },
@@ -1743,7 +1743,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
@@ -1764,10 +1764,10 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "micu/claude-opus-4-7",
+        primary: "micu/claude-opus-5-5",
       },
       modelCatalog: {
-        "micu/claude-opus-4-7": { alias: "Opus" },
+        "micu/claude-opus-5-5": { alias: "Opus" },
       },
     },
   },
@@ -1781,7 +1781,7 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
@@ -1802,10 +1802,10 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "ctok/claude-opus-4-7",
+        primary: "ctok/claude-opus-5-5",
       },
       modelCatalog: {
-        "ctok/claude-opus-4-7": { alias: "Opus" },
+        "ctok/claude-opus-5-5": { alias: "Opus" },
       },
     },
   },
@@ -1818,13 +1818,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "anthropic-messages",
       models: [
         {
-          id: "claude-opus-4-7",
+          id: "claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25 },
         },
         {
-          id: "claude-sonnet-4-6",
+          id: "claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15 },
@@ -1844,12 +1844,12 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
     },
     suggestedDefaults: {
       model: {
-        primary: "lionccapi/claude-opus-4-7",
-        fallbacks: ["lionccapi/claude-sonnet-4-6"],
+        primary: "lionccapi/claude-opus-5-5",
+        fallbacks: ["lionccapi/claude-sonnet-5-5"],
       },
       modelCatalog: {
-        "lionccapi/claude-opus-4-7": { alias: "Opus" },
-        "lionccapi/claude-sonnet-4-6": { alias: "Sonnet" },
+        "lionccapi/claude-opus-5-5": { alias: "Opus" },
+        "lionccapi/claude-sonnet-5-5": { alias: "Sonnet" },
       },
     },
   },
@@ -1962,13 +1962,13 @@ export const openclawProviderPresets: OpenClawProviderPreset[] = [
       api: "bedrock-converse-stream",
       models: [
         {
-          id: "anthropic.claude-opus-4-7",
+          id: "anthropic.claude-opus-5-5",
           name: "Claude Opus 4.7",
           contextWindow: 1000000,
           cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
         },
         {
-          id: "anthropic.claude-sonnet-4-6",
+          id: "anthropic.claude-sonnet-5-5",
           name: "Claude Sonnet 4.6",
           contextWindow: 1000000,
           cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },

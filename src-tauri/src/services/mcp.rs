@@ -89,6 +89,64 @@ impl McpService {
         Ok(())
     }
 
+    /// ADR-0013：磁盘直行启停——以「应用 + 磁盘条目名」操作目标应用配置中的该条目。
+    /// - 启用：归范化变体定义后经既有写入通道写入该应用；目标配置缺失时明确报错，杜绝静默失效。
+    /// - 禁用：从该应用配置移除该条目（移除通道自带缺失门控）。
+    /// - 数据库仅作辅助：无记录时惰性建档一份 spec 副本作回收站，并同步该应用的启用标记。
+    pub fn toggle_instance(
+        state: &AppState,
+        app: &AppType,
+        name: &str,
+        enabled: bool,
+        spec: &serde_json::Value,
+    ) -> Result<(), AppError> {
+        let normalized = crate::discovery::normalize_mcp_spec(spec);
+
+        if enabled {
+            if crate::discovery::read_app_mcp_servers(app).is_none() {
+                return Err(AppError::InvalidInput(format!(
+                    "目标应用 {} 的配置文件不存在，未启用 MCP「{name}」",
+                    app.as_str()
+                )));
+            }
+            Self::sync_server_to_app_no_config(
+                &McpServer {
+                    id: name.to_string(),
+                    name: name.to_string(),
+                    server: normalized.clone(),
+                    apps: crate::app_config::McpApps::default(),
+                    description: None,
+                    homepage: None,
+                    docs: None,
+                    tags: Vec::new(),
+                },
+                app,
+            )?;
+        } else {
+            Self::remove_server_from_app(state, name, app)?;
+        }
+
+        // 磁盘成功后才建档/更新辅助标记；写盘失败不污染数据库
+        let mut record = state
+            .db
+            .get_all_mcp_servers()?
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| McpServer {
+                id: name.to_string(),
+                name: name.to_string(),
+                server: normalized,
+                apps: crate::app_config::McpApps::default(),
+                description: None,
+                homepage: None,
+                docs: None,
+                tags: Vec::new(),
+            });
+        record.apps.set_enabled_for(app, enabled);
+        state.db.save_mcp_server(&record)?;
+        Ok(())
+    }
+
     /// 将 MCP 服务器同步到所有启用的应用
     fn sync_server_to_apps(_state: &AppState, server: &McpServer) -> Result<(), AppError> {
         for app in server.apps.enabled_apps() {

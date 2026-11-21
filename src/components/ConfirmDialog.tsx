@@ -20,6 +20,9 @@ interface ConfirmDialogProps {
   zIndex?: "base" | "nested" | "alert" | "top";
   onConfirm: () => void;
   onCancel: () => void;
+  /** 单按钮模式:true 时只渲染确认按钮(如「我知道了」信息弹窗),
+      用于两个按钮同义的场景。 */
+  confirmOnly?: boolean;
 }
 
 export function ConfirmDialog({
@@ -30,6 +33,7 @@ export function ConfirmDialog({
   cancelText,
   variant = "destructive",
   zIndex = "alert",
+  confirmOnly = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -37,7 +41,7 @@ export function ConfirmDialog({
 
   const IconComponent = variant === "info" ? Info : AlertTriangle;
   const iconClass =
-    variant === "info" ? "h-5 w-5 text-blue-500" : "h-5 w-5 text-destructive";
+    variant === "info" ? "h-5 w-5 text-primary" : "h-5 w-5 text-destructive";
 
   return (
     <Dialog
@@ -59,9 +63,11 @@ export function ConfirmDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="flex gap-2 border-t-0 bg-transparent pt-2 sm:justify-end">
-          <Button variant="outline" onClick={onCancel}>
-            {cancelText || t("common.cancel")}
-          </Button>
+          {!confirmOnly && (
+            <Button variant="outline" onClick={onCancel}>
+              {cancelText || t("common.cancel")}
+            </Button>
+          )}
           <Button
             variant={variant === "info" ? "default" : "destructive"}
             onClick={onConfirm}

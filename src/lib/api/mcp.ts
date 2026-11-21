@@ -111,6 +111,7 @@ export const mcpApi = {
 
   /**
    * 切换 MCP 服务器在指定应用的启用状态
+   * @deprecated 磁盘直行改用 toggleInstance()（ADR-0013）
    */
   async toggleApp(
     serverId: string,
@@ -120,10 +121,66 @@ export const mcpApi = {
     return await invoke("toggle_mcp_app", { serverId, app, enabled });
   },
 
+  /** ADR-0013：磁盘直行启停——按「应用 + 磁盘条目名」操作，spec 为行级变体定义 */
+  async toggleInstance(
+    app: AppId,
+    name: string,
+    enabled: boolean,
+    spec: Record<string, unknown>,
+  ): Promise<void> {
+    return await invoke("toggle_mcp_instance", { app, name, enabled, spec });
+  },
+
   /**
    * 从所有应用导入 MCP 服务器
    */
   async importFromApps(): Promise<number> {
     return await invoke("import_mcp_from_apps");
   },
+
+  // ========== 磁盘发现 ==========
+
+  /** 读取磁盘上的 MCP 变体 */
+  async discoverVariants(): Promise<McpVariant[]> {
+    return await invoke("discover_mcp_variants");
+  },
+
+  /** 开始监听 MCP 磁盘变化，返回监听 id */
+  async watchDiscovery(): Promise<number> {
+    return await invoke("watch_mcp_discovery");
+  },
+
+  /** 停止监听 */
+  async unwatchDiscovery(watchId: number): Promise<void> {
+    await invoke("unwatch_mcp_discovery", { watchId });
+  },
+
+  /** 彻底删除一个变体在所有应用配置中的该服务器条目 */
+  async deleteVariantEverywhere(
+    name: string,
+    contentHash: string,
+    expected: Array<[AppId, string]>,
+  ): Promise<{ removed: string[]; backupDir: string }> {
+    return await invoke("delete_mcp_variant_everywhere", {
+      name,
+      contentHash,
+      expected,
+    });
+  },
 };
+
+/** 一个 MCP 磁盘发现项 */
+export interface DiscoveredMcp {
+  app: AppId;
+  name: string;
+  configPath: string;
+  contentHash: string;
+  server: McpServerSpec;
+}
+
+/** 名称与内容都一致的 MCP 发现项聚合成的变体 */
+export interface McpVariant {
+  name: string;
+  contentHash: string;
+  instances: DiscoveredMcp[];
+}

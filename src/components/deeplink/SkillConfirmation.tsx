@@ -37,7 +37,7 @@ export function SkillConfirmation({
         <div className="mt-1 text-sm">{request.branch || "main"}</div>
       </div>
 
-      <div className="text-blue-600 dark:text-blue-400 text-sm bg-blue-50 dark:bg-blue-950/30 p-3 rounded border border-blue-200 dark:border-blue-800">
+      <div className="text-foreground text-sm bg-muted/40 p-3 rounded border border-border-default">
         <p>ℹ️ {t("deeplink.skill.hint")}</p>
         <p className="mt-1">{t("deeplink.skill.hintDetail")}</p>
       </div>

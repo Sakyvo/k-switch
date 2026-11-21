@@ -18,8 +18,7 @@ pub(crate) struct OfficialProviderSeed {
     pub app_type: AppType,
     pub name: &'static str,
     pub website_url: &'static str,
-    pub icon: &'static str,
-    pub icon_color: &'static str,
+
     /// settings_config 的 JSON 字符串，每个 app 结构不同。
     pub settings_config_json: &'static str,
 }
@@ -33,8 +32,6 @@ pub(crate) const OFFICIAL_SEEDS: &[OfficialProviderSeed] = &[
         app_type: AppType::Claude,
         name: "Claude Official",
         website_url: "https://www.anthropic.com/claude-code",
-        icon: "anthropic",
-        icon_color: "#D4915D",
         // 空 env 让用户走 Claude CLI 默认认证流程
         settings_config_json: r#"{"env":{}}"#,
     },
@@ -43,8 +40,6 @@ pub(crate) const OFFICIAL_SEEDS: &[OfficialProviderSeed] = &[
         app_type: AppType::ClaudeDesktop,
         name: "Claude Desktop Official",
         website_url: "https://claude.ai/download",
-        icon: "anthropic",
-        icon_color: "#D4915D",
         // 空 env 只是占位；切换该 provider 时会恢复 Claude Desktop 1P 模式
         settings_config_json: r#"{"env":{}}"#,
     },
@@ -53,8 +48,6 @@ pub(crate) const OFFICIAL_SEEDS: &[OfficialProviderSeed] = &[
         app_type: AppType::Codex,
         name: "OpenAI Official",
         website_url: "https://chatgpt.com/codex",
-        icon: "openai",
-        icon_color: "#00A67E",
         // 空 auth + 空 config 让用户走 ChatGPT Plus/Pro OAuth
         settings_config_json: r#"{"auth":{},"config":""}"#,
     },
@@ -63,8 +56,6 @@ pub(crate) const OFFICIAL_SEEDS: &[OfficialProviderSeed] = &[
         app_type: AppType::Gemini,
         name: "Google Official",
         website_url: "https://ai.google.dev/",
-        icon: "gemini",
-        icon_color: "#4285F4",
         // 空 env + 空 config 让用户走 Google OAuth
         settings_config_json: r#"{"env":{},"config":{}}"#,
     },

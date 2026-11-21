@@ -37,6 +37,8 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
   const { t } = useTranslation();
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  // 标记当前更新是否来自外部 value 同步（而非用户编辑）
+  const isExternalUpdate = useRef(false);
 
   // JSON linter 函数
   const jsonLinter = useMemo(
@@ -143,7 +145,7 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
       sizingTheme,
       jsonLinter,
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
+        if (update.docChanged && !isExternalUpdate.current) {
           const newValue = update.state.doc.toString();
           onChange(newValue);
         }
@@ -213,6 +215,7 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
   // 当 value 从外部改变时更新编辑器内容
   useEffect(() => {
     if (viewRef.current && viewRef.current.state.doc.toString() !== value) {
+      isExternalUpdate.current = true;
       const transaction = viewRef.current.state.update({
         changes: {
           from: 0,
@@ -221,6 +224,7 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
         },
       });
       viewRef.current.dispatch(transaction);
+      isExternalUpdate.current = false;
     }
   }, [value]);
 
@@ -265,7 +269,7 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
         <button
           type="button"
           onClick={handleFormat}
-          className={`${isFullHeight ? "mt-2 flex-shrink-0" : "mt-2"} inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors`}
+          className={`${isFullHeight ? "mt-2 flex-shrink-0" : "mt-2"} inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:text-primary transition-colors`}
         >
           <Wand2 className="w-3.5 h-3.5" />
           {t("common.format", { defaultValue: "格式化" })}

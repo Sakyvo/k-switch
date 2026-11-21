@@ -1,6 +1,5 @@
 node_modules/
-dist/
-release/
+.target/
 .DS_Store
 *.log
 .env
@@ -8,7 +7,8 @@ release/
 *.tsbuildinfo
 .npmrc
 CLAUDE.md
-# AGENTS.md
+AGENTS.md
+CONTEXT.md
 GEMINI.md
 /.claude
 /.codex
@@ -19,14 +19,13 @@ GEMINI.md
 vitest-report.json
 nul
 
-# Flatpak build artifacts
-flatpak/cc-switch.deb
-flatpak-build/
-flatpak-repo/
 .worktrees/
 .spec-workflow/
 copilot-api
 .history
 CODEBUDDY.md
-.github
+.github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/release.yml
 mainWindow.js

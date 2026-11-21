@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Copy,
+  Eye,
+  EyeOff,
   RefreshCw,
   Search,
   Play,
@@ -45,16 +47,23 @@ import { extractErrorMessage } from "@/utils/errorUtils";
 import { isMac } from "@/lib/platform";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { SessionItem } from "./SessionItem";
+import { renderInlineMarkdown } from "./SessionInlineMarkdown";
 import { SessionMessageItem } from "./SessionMessageItem";
 import { SessionTocDialog, SessionTocSidebar } from "./SessionToc";
 import {
+  estimateMessageSize,
   formatSessionTitle,
   formatTimestamp,
   getBaseName,
   getProviderIconName,
   getProviderLabel,
   getSessionKey,
+  getSessionProviderFilters,
 } from "./utils";
+
+/** 注入内容可见性按会话记忆 */
+const INJECTED_PREF_KEY = (sessionKey: string) =>
+  `k-switch:session-injected:${sessionKey}`;
 
 type ProviderFilter =
   | "all"
@@ -63,7 +72,8 @@ type ProviderFilter =
   | "opencode"
   | "openclaw"
   | "gemini"
-  | "hermes";
+  | "hermes"
+  | "pi";
 
 export function SessionManagerPage({ appId }: { appId: string }) {
   const { t } = useTranslation();
@@ -75,6 +85,16 @@ export function SessionManagerPage({ appId }: { appId: string }) {
   const [activeMessageIndex, setActiveMessageIndex] = useState<number | null>(
     null,
   );
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearHighlightTimer = useCallback(() => {
+    if (highlightTimerRef.current !== null) {
+      clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearHighlightTimer, [clearHighlightTimer]);
   const [tocDialogOpen, setTocDialogOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<SessionMeta[] | null>(
@@ -92,6 +112,39 @@ export function SessionManagerPage({ appId }: { appId: string }) {
     appId as ProviderFilter,
   );
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [showInjected, setShowInjected] = useState(false);
+
+  // 注入内容的可见性按会话记忆
+  useEffect(() => {
+    if (!selectedKey) {
+      setShowInjected(false);
+      return;
+    }
+    try {
+      setShowInjected(
+        window.localStorage.getItem(INJECTED_PREF_KEY(selectedKey)) === "1",
+      );
+    } catch {
+      setShowInjected(false);
+    }
+  }, [selectedKey]);
+
+  const toggleInjected = useCallback(() => {
+    setShowInjected((current) => {
+      const next = !current;
+      if (selectedKey) {
+        try {
+          window.localStorage.setItem(
+            INJECTED_PREF_KEY(selectedKey),
+            next ? "1" : "0",
+          );
+        } catch {
+          // 存储不可用时保持内存状态
+        }
+      }
+      return next;
+    });
+  }, [selectedKey]);
 
   // 使用 FlexSearch 全文搜索
   const { search: searchSessions } = useSessionSearch({
@@ -135,19 +188,27 @@ export function SessionManagerPage({ appId }: { appId: string }) {
   const deleteSessionMutation = useDeleteSessionMutation();
   const isDeleting = deleteSessionMutation.isPending || isBatchDeleting;
 
+  const estimateSessionMessageSize = useCallback(
+    (index: number) => estimateMessageSize(messages[index]),
+    [messages],
+  );
+
   const virtualizer = useVirtualizer({
     count: messages.length,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => 120,
+    estimateSize: estimateSessionMessageSize,
     overscan: 5,
     gap: 12,
   });
 
   useEffect(() => {
+    // 切换会话时同时清掉落点高亮与它的定时器
+    clearHighlightTimer();
+    setActiveMessageIndex(null);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
-  }, [selectedKey]);
+  }, [selectedKey, clearHighlightTimer]);
 
   useEffect(() => {
     const validKeys = new Set(
@@ -174,17 +235,22 @@ export function SessionManagerPage({ appId }: { appId: string }) {
       .filter(({ msg }) => msg.role.toLowerCase() === "user")
       .map(({ msg, index }) => ({
         index,
-        preview:
-          msg.content.slice(0, 50) + (msg.content.length > 50 ? "..." : ""),
+        // 与列表标题共用行内渲染出口；长度交由 line-clamp 控制
+        preview: renderInlineMarkdown(msg.content.slice(0, 160)),
         ts: msg.ts,
       }));
   }, [messages]);
 
   const scrollToMessage = (index: number) => {
-    virtualizer.scrollToIndex(index, { align: "center", behavior: "smooth" });
+    // 动态测量列表不能用 smooth：原生平滑动画会与逐帧偏移校正互相干扰。
+    virtualizer.scrollToIndex(index, { align: "start", behavior: "auto" });
     setActiveMessageIndex(index);
     setTocDialogOpen(false);
-    setTimeout(() => setActiveMessageIndex(null), 2000);
+    clearHighlightTimer();
+    highlightTimerRef.current = setTimeout(() => {
+      highlightTimerRef.current = null;
+      setActiveMessageIndex(null);
+    }, 2000);
   };
 
   const handleCopy = useCallback(
@@ -211,6 +277,22 @@ export function SessionManagerPage({ appId }: { appId: string }) {
     },
     [handleCopy, t],
   );
+
+  // 会话浏览是只读查看：目录不存在时只报错，绝不创建
+  const handleOpenProjectDir = useCallback(async () => {
+    const projectDir = selectedSession?.projectDir;
+    if (!projectDir) return;
+    try {
+      await sessionsApi.openProjectDirectory(projectDir);
+    } catch (error) {
+      toast.error(
+        extractErrorMessage(error) ||
+          t("sessionManager.openProjectDirFailed", {
+            defaultValue: "打开文件夹失败",
+          }),
+      );
+    }
+  }, [selectedSession?.projectDir, t]);
 
   const handleResume = async () => {
     if (!selectedSession?.resumeCommand) return;
@@ -481,7 +563,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                           <Button
                             variant="secondary"
                             size="icon"
-                            className="size-7 bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-950/60"
+                            className="size-7 bg-primary/10 text-primary hover:bg-primary/20"
                             aria-label={t(
                               "sessionManager.exitBatchModeTooltip",
                               {
@@ -522,7 +604,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                                 size="icon"
                                 className={
                                   selectionMode
-                                    ? "size-7 bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-950/60"
+                                    ? "size-7 bg-primary/10 text-primary hover:bg-primary/20"
                                     : "size-7"
                                 }
                                 aria-label={
@@ -617,56 +699,20 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                                 </span>
                               </div>
                             </SelectItem>
-                            <SelectItem value="codex">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="openai"
-                                  name="codex"
-                                  size={14}
-                                />
-                                <span>Codex</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="claude">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="claude"
-                                  name="claude"
-                                  size={14}
-                                />
-                                <span>Claude Code</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="opencode">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="opencode"
-                                  name="opencode"
-                                  size={14}
-                                />
-                                <span>OpenCode</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="openclaw">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="openclaw"
-                                  name="openclaw"
-                                  size={14}
-                                />
-                                <span>OpenClaw</span>
-                              </div>
-                            </SelectItem>
-                            <SelectItem value="gemini">
-                              <div className="flex items-center gap-2">
-                                <ProviderIcon
-                                  icon="gemini"
-                                  name="gemini"
-                                  size={14}
-                                />
-                                <span>Gemini CLI</span>
-                              </div>
-                            </SelectItem>
+                            {getSessionProviderFilters().map(
+                              ({ id, label }) => (
+                                <SelectItem key={id} value={id}>
+                                  <div className="flex items-center gap-2">
+                                    <ProviderIcon
+                                      icon={getProviderIconName(id)}
+                                      name={id}
+                                      size={14}
+                                    />
+                                    <span>{label}</span>
+                                  </div>
+                                </SelectItem>
+                              ),
+                            )}
                           </SelectContent>
                         </Select>
 
@@ -837,7 +883,9 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                             </TooltipContent>
                           </Tooltip>
                           <h2 className="text-base font-semibold truncate">
-                            {formatSessionTitle(selectedSession)}
+                            {renderInlineMarkdown(
+                              formatSessionTitle(selectedSession),
+                            )}
                           </h2>
                         </div>
 
@@ -853,42 +901,98 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                             </span>
                           </div>
                           {selectedSession.projectDir && (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleCopy(
-                                      selectedSession.projectDir!,
-                                      t("sessionManager.projectDirCopied"),
-                                    )
-                                  }
-                                  className="flex items-center gap-1 hover:text-foreground transition-colors"
+                            <div className="flex items-center gap-1">
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOpenProjectDir()}
+                                    aria-label={t(
+                                      "sessionManager.openProjectDir",
+                                      { defaultValue: "打开项目文件夹" },
+                                    )}
+                                    className="flex items-center gap-1 hover:text-foreground transition-colors"
+                                  >
+                                    <FolderOpen className="size-3" />
+                                    <span className="truncate max-w-[200px]">
+                                      {getBaseName(selectedSession.projectDir)}
+                                    </span>
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent
+                                  side="bottom"
+                                  className="max-w-xs"
                                 >
-                                  <FolderOpen className="size-3" />
-                                  <span className="truncate max-w-[200px]">
-                                    {getBaseName(selectedSession.projectDir)}
-                                  </span>
-                                </button>
-                              </TooltipTrigger>
-                              <TooltipContent
-                                side="bottom"
-                                className="max-w-xs"
-                              >
-                                <p className="font-mono text-xs break-all">
-                                  {selectedSession.projectDir}
-                                </p>
-                                <p className="text-muted-foreground mt-1">
-                                  {t("sessionManager.clickToCopyPath")}
-                                </p>
-                              </TooltipContent>
-                            </Tooltip>
+                                  <p className="font-mono text-xs break-all">
+                                    {selectedSession.projectDir}
+                                  </p>
+                                  <p className="text-muted-foreground mt-1">
+                                    {t("sessionManager.clickToOpenFolder", {
+                                      defaultValue: "点击打开文件夹",
+                                    })}
+                                  </p>
+                                </TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCopy(
+                                        selectedSession.projectDir!,
+                                        t("sessionManager.projectDirCopied"),
+                                      )
+                                    }
+                                    aria-label={t(
+                                      "sessionManager.copyProjectDir",
+                                      { defaultValue: "复制路径" },
+                                    )}
+                                    className="text-muted-foreground/60 hover:text-foreground transition-colors"
+                                  >
+                                    <Copy className="size-3" />
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">
+                                  {t("sessionManager.copyProjectDir", {
+                                    defaultValue: "复制路径",
+                                  })}
+                                </TooltipContent>
+                              </Tooltip>
+                            </div>
                           )}
                         </div>
                       </div>
 
                       {/* 右侧：操作按钮组 */}
                       <div className="flex items-center gap-2 shrink-0">
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              size="sm"
+                              variant={showInjected ? "secondary" : "outline"}
+                              className="gap-1.5"
+                              onClick={toggleInjected}
+                              aria-pressed={showInjected}
+                            >
+                              {showInjected ? (
+                                <Eye className="size-3.5" />
+                              ) : (
+                                <EyeOff className="size-3.5" />
+                              )}
+                              <span className="hidden sm:inline">
+                                {t("sessionManager.toggleInjected", {
+                                  defaultValue: "显示注入内容",
+                                })}
+                              </span>
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {t("sessionManager.toggleInjectedHint", {
+                              defaultValue:
+                                "上下文注入（AGENTS.md、环境、Skill 定义）默认隐藏",
+                            })}
+                          </TooltipContent>
+                        </Tooltip>
                         {isMac() && (
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -1003,7 +1107,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         </div>
                         <div
                           ref={scrollContainerRef}
-                          className="flex-1 overflow-y-auto px-4 pb-4 min-w-0"
+                          className="flex-1 overflow-y-auto px-4 pb-4 min-w-0 scrollbar-thin"
                         >
                           {isLoadingMessages ? (
                             <div className="flex items-center justify-center py-12">
@@ -1044,6 +1148,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                                         activeMessageIndex === virtualRow.index
                                       }
                                       searchQuery={search}
+                                      showInjected={showInjected}
                                       onCopy={handleMessageCopy}
                                     />
                                   </div>

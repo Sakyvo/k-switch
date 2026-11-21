@@ -7,7 +7,8 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::codex_config::get_codex_config_dir;
-use crate::session_manager::{SessionMessage, SessionMeta};
+use crate::session_manager::readable;
+use crate::session_manager::{SessionBlock, SessionMessage, SessionMeta};
 
 use super::utils::{
     extract_text, parse_timestamp_to_ms, path_basename, read_head_tail_lines, truncate_summary,
@@ -62,23 +63,36 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
 
         let payload_type = payload.get("type").and_then(Value::as_str).unwrap_or("");
 
-        // Codex uses separate payload types for tool interactions
-        let (role, content) = match payload_type {
-            "message" => {
-                let role = payload
-                    .get("role")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown")
-                    .to_string();
-                let content = payload.get("content").map(extract_text).unwrap_or_default();
-                (role, content)
-            }
+        let ts = value.get("timestamp").and_then(parse_timestamp_to_ms);
+
+        match payload_type {
+            "message" => project_message(payload, ts, &mut messages),
             "function_call" => {
                 let name = payload
                     .get("name")
                     .and_then(Value::as_str)
-                    .unwrap_or("unknown");
-                ("assistant".to_string(), format!("[Tool: {name}]"))
+                    .unwrap_or("tool")
+                    .to_string();
+                let target = payload
+                    .get("arguments")
+                    .and_then(Value::as_str)
+                    .and_then(|args| serde_json::from_str::<Value>(args).ok())
+                    .and_then(|args| tool_target(&args));
+                messages.push(SessionMessage {
+                    role: "assistant".to_string(),
+                    content: String::new(),
+                    ts,
+                    blocks: vec![SessionBlock::ToolCall {
+                        id: payload
+                            .get("call_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        name,
+                        target,
+                    }],
+                    ..Default::default()
+                });
             }
             "function_call_output" => {
                 let output = payload
@@ -86,21 +100,158 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                ("tool".to_string(), output)
+                if output.trim().is_empty() {
+                    continue;
+                }
+                messages.push(SessionMessage {
+                    role: "tool".to_string(),
+                    content: output.clone(),
+                    ts,
+                    blocks: vec![SessionBlock::ToolResult {
+                        call_id: payload
+                            .get("call_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        name: None,
+                        text: output,
+                        failed: false,
+                    }],
+                    ..Default::default()
+                });
             }
             _ => continue,
-        };
-
-        if content.trim().is_empty() {
-            continue;
         }
-
-        let ts = value.get("timestamp").and_then(parse_timestamp_to_ms);
-
-        messages.push(SessionMessage { role, content, ts });
     }
 
     Ok(messages)
+}
+
+fn project_message(payload: &Value, ts: Option<i64>, out: &mut Vec<SessionMessage>) {
+    let role = payload
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+
+    let mut raw_text = String::new();
+    let mut images = Vec::new();
+    if let Some(Value::Array(items)) = payload.get("content") {
+        for item in items {
+            match item.get("type").and_then(Value::as_str).unwrap_or("") {
+                "input_image" => images.push(SessionBlock::Image {
+                    path: None,
+                    label: None,
+                    media_type: Some("image".to_string()),
+                }),
+                "input_text" | "output_text" | "text" => {
+                    if let Some(text) = item.get("text").and_then(Value::as_str) {
+                        raw_text.push_str(text);
+                    }
+                }
+                _ => {}
+            }
+        }
+    } else if let Some(text) = payload.get("content").and_then(Value::as_str) {
+        raw_text.push_str(text);
+    }
+
+    // `<image name=[Image #1] path="…">` 占位符携带本地路径：转成可读图块，原文不再展示
+    let (cleaned, placeholders) = take_image_placeholders(&raw_text);
+    raw_text = cleaned;
+    images.extend(placeholders);
+
+    // developer / system 是上下文注入；用户正文被识别为注入时也一样
+    let role_injected = matches!(role.as_str(), "developer" | "system");
+    let text_injected = readable::is_injected(&raw_text);
+    if role_injected || text_injected {
+        if !raw_text.trim().is_empty() {
+            out.push(SessionMessage {
+                role: role.clone(),
+                content: raw_text.trim().to_string(),
+                ts,
+                injected: true,
+                blocks: images,
+            });
+        }
+        return;
+    }
+
+    match readable::human_text(&raw_text) {
+        Some(human) => {
+            let mut blocks = vec![SessionBlock::Text {
+                text: human.clone(),
+            }];
+            blocks.extend(images);
+            out.push(SessionMessage {
+                role,
+                content: human,
+                ts,
+                blocks,
+                ..Default::default()
+            });
+        }
+        None => {
+            if !images.is_empty() {
+                out.push(SessionMessage {
+                    role,
+                    content: "Image".to_string(),
+                    ts,
+                    blocks: images,
+                    ..Default::default()
+                });
+            } else if !raw_text.trim().is_empty() {
+                out.push(SessionMessage {
+                    role,
+                    content: raw_text.trim().to_string(),
+                    ts,
+                    injected: true,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+}
+
+/// 抽走 `<image name=[Image #1] path="…">` 占位符，转成图块。
+/// 只保留路径与名称，不碰任何内联 base64。
+fn take_image_placeholders(text: &str) -> (String, Vec<SessionBlock>) {
+    let (cleaned, images) = readable::take_image_placeholders(text);
+    let blocks = images
+        .into_iter()
+        .map(|image| SessionBlock::Image {
+            path: image.path,
+            label: image.label,
+            media_type: Some("image".to_string()),
+        })
+        .collect();
+    (cleaned, blocks)
+}
+
+/// 工具调用的可读目标：命令 > 路径 > 描述。
+fn tool_target(arguments: &Value) -> Option<String> {
+    for key in ["command", "cmd", "path", "file_path", "description"] {
+        match arguments.get(key) {
+            Some(Value::String(value)) => {
+                let trimmed = value.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+            // Codex shell 用数组形式：{"cmd":["ls","-la"]}
+            Some(Value::Array(items)) => {
+                let joined = items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !joined.trim().is_empty() {
+                    return Some(joined.trim().to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 pub fn delete_session(_root: &Path, path: &Path, session_id: &str) -> Result<bool, String> {
@@ -172,12 +323,9 @@ fn parse_session(path: &Path) -> Option<SessionMeta> {
                     && payload.get("role").and_then(Value::as_str) == Some("user")
                 {
                     let text = payload.get("content").map(extract_text).unwrap_or_default();
-                    let trimmed = text.trim();
-                    if !trimmed.is_empty()
-                        && !trimmed.starts_with("# AGENTS.md")
-                        && !trimmed.starts_with("<environment_context>")
-                    {
-                        first_user_message = Some(trimmed.to_string());
+                    // 纯包装/注入（图片占位、AGENTS.md、environment_context）不能成为标题
+                    if let Some(human) = readable::human_text(&text) {
+                        first_user_message = Some(human);
                     }
                 }
             }
@@ -281,6 +429,66 @@ fn collect_jsonl_files(root: &Path, files: &mut Vec<PathBuf>) {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn image_placeholder_is_not_human_text_and_title_skips_it() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().join("session.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                "{\"timestamp\":\"2026-03-06T21:50:12Z\",\"type\":\"session_meta\",\"payload\":{\"id\":\"sid\",\"cwd\":\"/tmp/project\"}}\n",
+                "{\"timestamp\":\"2026-03-06T21:50:13Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<image name=[Image #1] path=\\\"/tmp/a.png\\\">\"},{\"type\":\"input_image\",\"image_url\":\"data:image/png;base64,AAAA\"}]}}\n",
+                "{\"timestamp\":\"2026-03-06T21:50:14Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"真正的首句\"}]}}\n"
+            ),
+        )
+        .expect("write session");
+
+        let meta = parse_session(&path).expect("parse ok");
+        assert_eq!(meta.title.as_deref(), Some("真正的首句"));
+
+        let messages = load_messages(&path).expect("load ok");
+        assert!(!format!("{:?}", messages).contains("base64,AAAA"));
+        assert!(messages.iter().any(|m| m
+            .blocks
+            .iter()
+            .any(|b| matches!(b, SessionBlock::Image { .. }))));
+    }
+
+    #[test]
+    fn developer_injection_is_hidden_from_human_messages() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().join("session.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                "{\"timestamp\":\"2026-03-06T21:50:12Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"<permissions instructions>sandbox</permissions instructions>\"}]}}\n",
+                "{\"timestamp\":\"2026-03-06T21:50:13Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"修一下 bug\"}]}}\n"
+            ),
+        )
+        .expect("write session");
+
+        let messages = load_messages(&path).expect("load ok");
+        let visible: Vec<&SessionMessage> = messages.iter().filter(|m| !m.injected).collect();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].role, "user");
+        assert_eq!(visible[0].content, "修一下 bug");
+    }
+
+    #[test]
+    fn image_placeholder_becomes_an_image_block_with_local_path() {
+        let (cleaned, blocks) = take_image_placeholders(
+            "看一下 <image name=[Image #1] path=\"K:\\a\\pix.png\"> 这张图",
+        );
+
+        assert_eq!(cleaned, "看一下  这张图");
+        assert_eq!(blocks.len(), 1);
+        assert!(matches!(
+            &blocks[0],
+            SessionBlock::Image { path: Some(path), label: Some(label), .. }
+                if path == "K:\\a\\pix.png" && label == "Image #1"
+        ));
+    }
 
     #[test]
     fn delete_session_removes_jsonl_file() {
@@ -437,7 +645,11 @@ mod tests {
         assert_eq!(msgs[0].content, "list files");
 
         assert_eq!(msgs[1].role, "assistant");
-        assert!(msgs[1].content.contains("[Tool: shell]"));
+        assert!(msgs[1].blocks.iter().any(|b| matches!(
+            b,
+            SessionBlock::ToolCall { name, target, .. }
+                if name == "shell" && target.as_deref() == Some("ls")
+        )));
 
         assert_eq!(msgs[2].role, "tool");
         assert!(msgs[2].content.contains("file1.txt"));

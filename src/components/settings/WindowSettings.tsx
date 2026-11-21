@@ -1,17 +1,63 @@
 import { useTranslation } from "react-i18next";
+import { useRef } from "react";
 import type { SettingsFormState } from "@/hooks/useSettings";
-import { AppWindow, MonitorUp, Power, EyeOff } from "lucide-react";
+import {
+  AppWindow,
+  EyeOff,
+  MousePointerClick,
+  Power,
+  Sparkles,
+} from "lucide-react";
 import { ToggleRow } from "@/components/ui/toggle-row";
 import { AnimatePresence, motion } from "framer-motion";
 import { isLinux } from "@/lib/platform";
+import { PageAnimationSpeedButton } from "@/components/settings/PageAnimationSpeedButton";
+import {
+  DEFAULT_PAGE_ANIMATION_SPEED,
+  normalizePageAnimationSpeed,
+} from "@/lib/animationSpeed";
 
 interface WindowSettingsProps {
   settings: SettingsFormState;
   onChange: (updates: Partial<SettingsFormState>) => void;
+  /** 128: 受 pageAnimations 门控的过渡时长（关闭时为 0） */
+  transitionDuration?: number;
 }
 
-export function WindowSettings({ settings, onChange }: WindowSettingsProps) {
+export function WindowSettings({
+  settings,
+  onChange,
+  transitionDuration = 0.3,
+}: WindowSettingsProps) {
   const { t } = useTranslation();
+
+  // 188：0.00 等同关闭；重新开启时恢复上次非零倍率（首次 1.00）。
+  const currentSpeed = normalizePageAnimationSpeed(settings.pageAnimationSpeed);
+  const lastNonZeroSpeedRef = useRef(
+    currentSpeed > 0 ? currentSpeed : DEFAULT_PAGE_ANIMATION_SPEED,
+  );
+  if (currentSpeed > 0) {
+    lastNonZeroSpeedRef.current = currentSpeed;
+  }
+  const animationsOn = settings.pageAnimations && currentSpeed > 0;
+
+  const setSpeed = (speed: number) => {
+    if (speed > 0) {
+      lastNonZeroSpeedRef.current = speed;
+      onChange({ pageAnimationSpeed: speed });
+      return;
+    }
+    onChange({ pageAnimationSpeed: 0, pageAnimations: false });
+  };
+
+  const setAnimations = (value: boolean) => {
+    onChange({
+      pageAnimations: value,
+      pageAnimationSpeed: value
+        ? lastNonZeroSpeedRef.current
+        : settings.pageAnimationSpeed,
+    });
+  };
 
   return (
     <section className="space-y-4">
@@ -36,7 +82,7 @@ export function WindowSettings({ settings, onChange }: WindowSettingsProps) {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
-              transition={{ duration: 0.3 }}
+              transition={{ duration: transitionDuration }}
             >
               <ToggleRow
                 icon={<EyeOff className="h-4 w-4 text-green-500" />}
@@ -50,25 +96,7 @@ export function WindowSettings({ settings, onChange }: WindowSettingsProps) {
         </AnimatePresence>
 
         <ToggleRow
-          icon={<MonitorUp className="h-4 w-4 text-purple-500" />}
-          title={t("settings.enableClaudePluginIntegration")}
-          description={t("settings.enableClaudePluginIntegrationDescription")}
-          checked={!!settings.enableClaudePluginIntegration}
-          onCheckedChange={(value) =>
-            onChange({ enableClaudePluginIntegration: value })
-          }
-        />
-
-        <ToggleRow
-          icon={<MonitorUp className="h-4 w-4 text-cyan-500" />}
-          title={t("settings.skipClaudeOnboarding")}
-          description={t("settings.skipClaudeOnboardingDescription")}
-          checked={!!settings.skipClaudeOnboarding}
-          onCheckedChange={(value) => onChange({ skipClaudeOnboarding: value })}
-        />
-
-        <ToggleRow
-          icon={<AppWindow className="h-4 w-4 text-blue-500" />}
+          icon={<AppWindow className="h-4 w-4 text-primary" />}
           title={t("settings.minimizeToTray")}
           description={t("settings.minimizeToTrayDescription")}
           checked={settings.minimizeToTrayOnClose}
@@ -77,9 +105,37 @@ export function WindowSettings({ settings, onChange }: WindowSettingsProps) {
           }
         />
 
+        <ToggleRow
+          icon={<Sparkles className="h-4 w-4 text-violet-500" />}
+          title={t("settings.pageAnimations")}
+          description={t("settings.pageAnimationsDescription")}
+          checked={animationsOn}
+          onCheckedChange={setAnimations}
+          action={
+            settings.pageAnimations ? (
+              <PageAnimationSpeedButton
+                speed={currentSpeed}
+                onChange={setSpeed}
+              />
+            ) : undefined
+          }
+        />
+
+        {!isLinux() && (
+          <ToggleRow
+            icon={<MousePointerClick className="h-4 w-4 text-rose-500" />}
+            title={t("settings.trayMenuOnLeftClick")}
+            description={t("settings.trayMenuOnLeftClickDescription")}
+            checked={settings.trayMenuOnLeftClick}
+            onCheckedChange={(value) =>
+              onChange({ trayMenuOnLeftClick: value })
+            }
+          />
+        )}
+
         {isLinux() && (
           <ToggleRow
-            icon={<AppWindow className="h-4 w-4 text-amber-500" />}
+            icon={<AppWindow className="h-4 w-4 text-kaiser-500" />}
             title={t("settings.useAppWindowControls")}
             description={t("settings.useAppWindowControlsDescription")}
             checked={!!settings.useAppWindowControls}

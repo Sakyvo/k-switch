@@ -2,10 +2,10 @@
 //!
 //! Handles provider CRUD operations, switching, and configuration management.
 
+mod common_config;
 mod endpoints;
 mod gemini_auth;
 mod live;
-mod usage;
 
 use indexmap::IndexMap;
 use regex::Regex;
@@ -13,9 +13,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::app_config::AppType;
-use crate::database::{validate_cost_multiplier, validate_pricing_source};
+use crate::codex_config::backfill_codex_top_level_route_fields;
 use crate::error::AppError;
-use crate::provider::{Provider, UsageResult};
+use crate::provider::{NewProviderCommonConfigPolicy, Provider};
 use crate::services::mcp::McpService;
 use crate::settings::CustomEndpoint;
 use crate::store::AppState;
@@ -31,16 +31,34 @@ pub use live::{
 pub(crate) use live::sanitize_claude_settings_for_live;
 pub(crate) use live::{
     build_effective_settings_with_common_config, normalize_provider_common_config_for_storage,
-    provider_exists_in_live_config, strip_common_config_from_live_settings,
-    sync_current_provider_for_app_to_live, write_live_with_common_config,
+    provider_exists_in_live_config,
+    remove_common_config_from_settings as remove_common_config_from_settings_for_migration,
+    strip_common_config_from_live_settings, sync_current_provider_for_app_to_live,
+    write_live_with_common_config,
 };
 
 // Internal re-exports
+#[cfg(feature = "test-hooks")]
+use common_config::inject_common_config_transaction_fault;
+use common_config::{
+    common_config_content_has_fields, materialize_legacy_forbidden_fields,
+    sanitize_extracted_codex_common_config, sanitize_extracted_json_common_config,
+    sanitize_legacy_common_config_content, validate_common_config_profile_content_with_kind,
+};
+pub(crate) use common_config::{
+    common_config_content_has_fields as migrate_common_config_content_has_fields,
+    materialize_legacy_forbidden_fields as migrate_materialize_legacy_forbidden_fields,
+    sanitize_legacy_common_config_content as migrate_sanitize_legacy_common_config_content,
+};
+#[cfg(feature = "test-hooks")]
+pub use common_config::{
+    configure_common_config_transaction_faults_for_test, CommonConfigTransactionFault,
+};
+pub(crate) use live::settings_use_common_config_for_migration as provider_uses_common_config_for_migration;
 use live::{
     remove_hermes_provider_from_live, remove_openclaw_provider_from_live,
     remove_opencode_provider_from_live, write_gemini_live,
 };
-use usage::validate_usage_script;
 
 /// Provider business logic service
 pub struct ProviderService;
@@ -50,6 +68,11 @@ pub struct ProviderService;
 #[serde(rename_all = "camelCase")]
 pub struct SwitchResult {
     pub warnings: Vec<String>,
+}
+
+struct CommonConfigLiveTransactionSnapshot {
+    live: live::LiveSnapshot,
+    proxy_backup: Option<String>,
 }
 
 #[cfg(test)]
@@ -162,8 +185,6 @@ mod tests {
             sort_index: Some(0),
             notes: None,
             meta: None,
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         }
     }
@@ -191,8 +212,6 @@ mod tests {
             sort_index: Some(0),
             notes: None,
             meta: None,
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         }
     }
@@ -232,8 +251,6 @@ mod tests {
             sort_index: Some(0),
             notes: None,
             meta: None,
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         }
     }
@@ -263,35 +280,6 @@ mod tests {
     }
 
     #[test]
-    fn validate_provider_settings_rejects_negative_cost_multiplier() {
-        let mut provider = Provider::with_id(
-            "claude".into(),
-            "Claude".into(),
-            json!({
-                "env": {
-                    "ANTHROPIC_AUTH_TOKEN": "token",
-                    "ANTHROPIC_BASE_URL": "https://claude.example"
-                }
-            }),
-            None,
-        );
-        provider.meta = Some(ProviderMeta {
-            cost_multiplier: Some("-1".to_string()),
-            ..ProviderMeta::default()
-        });
-
-        let err = ProviderService::validate_provider_settings(&AppType::Claude, &provider)
-            .expect_err("negative multiplier should be rejected");
-        assert!(matches!(
-            err,
-            AppError::Localized {
-                key: "error.invalidMultiplier",
-                ..
-            }
-        ));
-    }
-
-    #[test]
     fn extract_credentials_returns_expected_values() {
         let provider = Provider::with_id(
             "claude".into(),
@@ -308,6 +296,49 @@ mod tests {
             ProviderService::extract_credentials(&provider, &AppType::Claude).unwrap();
         assert_eq!(api_key, "token");
         assert_eq!(base_url, "https://claude.example");
+    }
+
+    #[test]
+    fn extract_claude_common_config_excludes_all_runtime_model_fields() {
+        let settings = json!({
+            "env": {
+                "ANTHROPIC_MODEL": "provider-default",
+                "ANTHROPIC_DEFAULT_FABLE_MODEL": "provider-fable",
+                "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME": "Provider Fable",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": "provider-opus",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "Provider Opus",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL": "provider-sonnet",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": "Provider Sonnet",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL": "provider-haiku",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME": "Provider Haiku",
+                "SAFE_SHARED_SETTING": "keep-me"
+            }
+        });
+
+        let extracted = ProviderService::extract_common_config_snippet_from_settings(
+            AppType::Claude,
+            &settings,
+        )
+        .expect("extract Claude common config");
+        let extracted: Value = serde_json::from_str(&extracted).expect("valid JSON");
+
+        assert_eq!(extracted["env"]["SAFE_SHARED_SETTING"], "keep-me");
+        for field in [
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_FABLE_MODEL",
+            "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+        ] {
+            assert!(
+                extracted["env"].get(field).is_none(),
+                "automatic extraction retained {field}"
+            );
+        }
     }
 
     #[test]
@@ -346,9 +377,45 @@ base_url = "http://localhost:8080"
             "should remove entire model_providers table"
         );
         assert!(
-            extracted.contains("http://localhost:8080"),
-            "should keep mcp_servers.* base_url"
+            !extracted.contains("base_url"),
+            "endpoint fields must not enter a shared profile"
         );
+    }
+
+    #[test]
+    fn extract_codex_and_gemini_common_config_strips_runtime_and_sensitive_fields() {
+        let codex_settings = json!({
+            "config": r#"model = "provider-model"
+model_reasoning_effort = "high"
+
+[model_providers.vendor]
+base_url = "https://vendor.invalid"
+
+[mcp_servers.safe]
+command = "echo"
+base_url = "http://localhost:1234"
+"#
+        });
+        let codex = ProviderService::extract_codex_common_config(&codex_settings)
+            .expect("extract Codex common config");
+        assert!(!codex.contains("provider-model"));
+        assert!(!codex.contains("model_reasoning_effort"));
+        assert!(!codex.contains("model_providers"));
+        assert!(!codex.contains("base_url"));
+        assert!(codex.contains("command = \"echo\""));
+
+        let gemini_settings = json!({
+            "env": {
+                "GEMINI_API_KEY": "sensitive-key",
+                "GOOGLE_GEMINI_BASE_URL": "https://gemini.invalid",
+                "GEMINI_MODEL": "provider-model",
+                "SAFE_FLAG": "1"
+            }
+        });
+        let gemini = ProviderService::extract_gemini_common_config(&gemini_settings)
+            .expect("extract Gemini common config");
+        let gemini: Value = serde_json::from_str(&gemini).expect("valid Gemini JSON");
+        assert_eq!(gemini, json!({"SAFE_FLAG": "1"}));
     }
 
     #[tokio::test]
@@ -402,8 +469,8 @@ base_url = "http://localhost:8080"
             &get_claude_settings_path(),
             &json!({
                 "env": {
-                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:15721",
-                    "ANTHROPIC_API_KEY": "PROXY_MANAGED",
+                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:15731",
+                    "ANTHROPIC_API_KEY": "CC_SWITCH_LITE_PROXY_MANAGED",
                     "ANTHROPIC_MODEL": "stale-model"
                 },
                 "permissions": { "allow": ["Bash"] }
@@ -457,14 +524,14 @@ base_url = "http://localhost:8080"
             live.get("env")
                 .and_then(|env| env.get("ANTHROPIC_API_KEY"))
                 .and_then(|v| v.as_str()),
-            Some("PROXY_MANAGED"),
+            Some("CC_SWITCH_LITE_PROXY_MANAGED"),
             "takeover placeholder should stay intact"
         );
         assert_eq!(
             live.get("env")
                 .and_then(|env| env.get("ANTHROPIC_BASE_URL"))
                 .and_then(|v| v.as_str()),
-            Some("http://127.0.0.1:15721"),
+            Some("http://127.0.0.1:15731"),
             "proxy base URL should stay intact"
         );
         assert!(
@@ -959,9 +1026,361 @@ base_url = "http://localhost:8080"
             );
         });
     }
+
+    #[test]
+    #[serial]
+    fn list_backfills_codex_top_level_route_fields_and_persists() {
+        with_test_home(|state, _home| {
+            let corrupted = r#"model_provider = "custom"
+model = "gpt-5.6-sol"
+base_url = "https://anyrouter.top/v1"
+wire_api = "responses"
+
+[approval]
+approval_policy = "never"
+"#;
+            let provider = Provider {
+                id: "corrupted".to_string(),
+                name: "Corrupted".to_string(),
+                settings_config: json!({ "config": corrupted, "auth": {} }),
+                category: Some("custom".to_string()),
+                website_url: None,
+                notes: None,
+                meta: None,
+                sort_index: None,
+                created_at: None,
+                in_failover_queue: false,
+            };
+            state
+                .db
+                .save_provider(AppType::Codex.as_str(), &provider)
+                .expect("save corrupted provider");
+
+            // list 触发归位
+            let listed = ProviderService::list(state, AppType::Codex).expect("list providers");
+            let backfilled = listed
+                .get("corrupted")
+                .and_then(|p| p.settings_config.get("config"))
+                .and_then(Value::as_str)
+                .expect("backfilled config");
+            assert!(
+                !backfilled
+                    .split('[')
+                    .next()
+                    .unwrap_or("")
+                    .contains("base_url"),
+                "top-level base_url should be gone"
+            );
+            assert!(backfilled.contains("[model_providers.custom]"));
+
+            // 已持久化到 DB
+            let stored = state
+                .db
+                .get_provider_by_id("corrupted", AppType::Codex.as_str())
+                .expect("read stored provider")
+                .expect("stored provider exists");
+            let stored_config = stored
+                .settings_config
+                .get("config")
+                .and_then(Value::as_str)
+                .expect("stored config");
+            assert!(
+                !stored_config
+                    .split('[')
+                    .next()
+                    .unwrap_or("")
+                    .contains("base_url"),
+                "DB should hold the backfilled config"
+            );
+            assert!(stored_config.contains("[model_providers.custom]"));
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn update_promotes_legacy_common_content_to_profile_when_no_profile_selected() {
+        with_test_home(|state, _home| {
+            // 无 profile 的 codex 供应商,存储配置残留通用内容(旧快照)
+            let legacy = r#"model_provider = "custom"
+model = "gpt-5.6-sol"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+[model_providers.custom]
+name = "custom"
+base_url = "https://anyrouter.top/v1"
+wire_api = "responses"
+
+[mcp_servers.ctx]
+command = "npx"
+"#;
+            let existing = Provider::with_id(
+                "legacy".into(),
+                "Legacy".into(),
+                json!({ "config": legacy, "auth": {} }),
+                None,
+            );
+            state
+                .db
+                .save_provider(AppType::Codex.as_str(), &existing)
+                .expect("seed legacy provider");
+
+            // 提交路由-only 配置(042 后的保存形态)
+            let routing_only = r#"model_provider = "custom"
+
+[model_providers.custom]
+name = "custom"
+base_url = "https://anyrouter.top/v1"
+wire_api = "responses"
+"#;
+            let updated = Provider::with_id(
+                "legacy".into(),
+                "Legacy".into(),
+                json!({ "config": routing_only, "auth": {} }),
+                None,
+            );
+
+            ProviderService::update(state, AppType::Codex, None, updated).expect("update provider");
+
+            // 已建自建档案并改引用;存储只含路由
+            let stored = state
+                .db
+                .get_provider_by_id("legacy", AppType::Codex.as_str())
+                .expect("read stored provider")
+                .expect("stored provider exists");
+            let profile_id = stored
+                .meta
+                .as_ref()
+                .and_then(|m| m.common_config_profile_id.clone())
+                .expect("provider should reference the promoted profile");
+            let profile = state
+                .db
+                .get_common_config_profile(AppType::Codex.as_str(), &profile_id)
+                .expect("read profile")
+                .expect("profile exists");
+            assert!(
+                profile.content.contains("approval_policy"),
+                "common content should be in the profile"
+            );
+            assert!(
+                profile.content.contains("mcp_servers.ctx"),
+                "mcp server should be in the profile"
+            );
+
+            let stored_config = stored
+                .settings_config
+                .get("config")
+                .and_then(Value::as_str)
+                .expect("stored config");
+            assert!(
+                !stored_config
+                    .split('[')
+                    .next()
+                    .unwrap_or("")
+                    .contains("approval_policy"),
+                "storage should be routing-only"
+            );
+            assert!(stored_config.contains("[model_providers.custom]"));
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn update_does_not_create_profile_when_no_legacy_common_content() {
+        with_test_home(|state, _home| {
+            let routing_only = r#"model_provider = "custom"
+
+[model_providers.custom]
+name = "custom"
+base_url = "https://anyrouter.top/v1"
+"#;
+            let existing = Provider::with_id(
+                "clean".into(),
+                "Clean".into(),
+                json!({ "config": routing_only, "auth": {} }),
+                None,
+            );
+            state
+                .db
+                .save_provider(AppType::Codex.as_str(), &existing)
+                .expect("seed clean provider");
+
+            let updated = Provider::with_id(
+                "clean".into(),
+                "Clean".into(),
+                json!({ "config": routing_only, "auth": {} }),
+                None,
+            );
+            ProviderService::update(state, AppType::Codex, None, updated).expect("update provider");
+
+            let stored = state
+                .db
+                .get_provider_by_id("clean", AppType::Codex.as_str())
+                .expect("read stored")
+                .expect("stored exists");
+            assert!(
+                stored
+                    .meta
+                    .as_ref()
+                    .and_then(|m| m.common_config_profile_id.as_deref())
+                    .is_none(),
+                "no profile should be created when there is no legacy common content"
+            );
+        });
+    }
 }
 
 impl ProviderService {
+    pub fn get_codex_default_model(state: &AppState) -> Result<String, AppError> {
+        state.db.get_codex_default_model()
+    }
+
+    pub fn set_codex_default_model(state: &AppState, model: &str) -> Result<String, AppError> {
+        let model = model.trim();
+        if model.is_empty() {
+            return Err(AppError::InvalidInput(
+                "Codex default model cannot be empty".to_string(),
+            ));
+        }
+
+        let previous_setting = state.db.get_codex_default_model_setting()?;
+        let current_provider =
+            crate::settings::get_effective_current_provider(state.db.as_ref(), &AppType::Codex)?
+                .map(|id| state.db.get_provider_by_id(&id, AppType::Codex.as_str()))
+                .transpose()?
+                .flatten();
+        let previous_effective = current_provider
+            .as_ref()
+            .map(|provider| {
+                live::build_effective_settings_with_common_config(
+                    state.db.as_ref(),
+                    &AppType::Codex,
+                    provider,
+                )
+            })
+            .transpose()?;
+
+        let normalized = state.db.set_codex_default_model(model)?;
+        let Some(provider) = current_provider else {
+            return Ok(normalized);
+        };
+        let next_effective = match live::build_effective_settings_with_common_config(
+            state.db.as_ref(),
+            &AppType::Codex,
+            &provider,
+        ) {
+            Ok(settings) => settings,
+            Err(error) => {
+                state
+                    .db
+                    .restore_codex_default_model_setting(previous_setting.as_deref())?;
+                return Err(error);
+            }
+        };
+        if previous_effective.as_ref() == Some(&next_effective) {
+            return Ok(normalized);
+        }
+
+        let live_snapshot = match live::LiveSnapshot::capture(&AppType::Codex) {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                state
+                    .db
+                    .restore_codex_default_model_setting(previous_setting.as_deref())?;
+                return Err(error);
+            }
+        };
+        let proxy_config = match futures::executor::block_on(
+            state.db.get_proxy_config_for_app(AppType::Codex.as_str()),
+        ) {
+            Ok(config) => config,
+            Err(error) => {
+                state
+                    .db
+                    .restore_codex_default_model_setting(previous_setting.as_deref())?;
+                return Err(error);
+            }
+        };
+        let existing_backup =
+            match futures::executor::block_on(state.db.get_live_backup(AppType::Codex.as_str())) {
+                Ok(backup) => backup,
+                Err(error) => {
+                    state
+                        .db
+                        .restore_codex_default_model_setting(previous_setting.as_deref())?;
+                    return Err(error);
+                }
+            };
+        let owns_proxy_takeover = proxy_config.enabled
+            && existing_backup.is_some()
+            && state
+                .proxy_service
+                .detect_takeover_in_live_config_for_app(&AppType::Codex);
+        if proxy_config.enabled && !owns_proxy_takeover {
+            state
+                .db
+                .restore_codex_default_model_setting(previous_setting.as_deref())?;
+            futures::executor::block_on(
+                state
+                    .proxy_service
+                    .clear_takeover_state_for_app(AppType::Codex.as_str()),
+            )
+            .map_err(AppError::Message)?;
+            return Err(AppError::Message(
+                "codex proxy takeover ownership was lost; disable the foreign proxy before saving"
+                    .to_string(),
+            ));
+        }
+        let transaction_snapshot = CommonConfigLiveTransactionSnapshot {
+            live: live_snapshot,
+            proxy_backup: existing_backup.map(|backup| backup.original_config),
+        };
+
+        let write_result = if owns_proxy_takeover {
+            futures::executor::block_on(
+                state
+                    .proxy_service
+                    .update_live_backup_from_provider(AppType::Codex.as_str(), &provider),
+            )
+            .map_err(AppError::Message)
+        } else {
+            live::write_live_with_common_config(state.db.as_ref(), &AppType::Codex, &provider)
+        };
+
+        if let Err(error) = write_result {
+            let setting_restore = state
+                .db
+                .restore_codex_default_model_setting(previous_setting.as_deref());
+            let live_restore = Self::restore_common_config_live_transaction(
+                state,
+                &AppType::Codex,
+                &transaction_snapshot,
+            );
+            return match (setting_restore, live_restore) {
+                (Ok(()), Ok(())) => Err(error),
+                (setting, live) => Err(AppError::Message(format!(
+                    "Codex default model update failed and rollback was incomplete: {error}; settings={setting:?}; live={live:?}"
+                ))),
+            };
+        }
+
+        Ok(normalized)
+    }
+
+    fn supports_common_config_profiles(app_type: &AppType) -> bool {
+        matches!(app_type, AppType::Claude | AppType::Codex | AppType::Gemini)
+    }
+
+    fn empty_common_config_profile_content(app_type: &AppType) -> Result<&'static str, AppError> {
+        match app_type {
+            AppType::Claude | AppType::Gemini => Ok("{}"),
+            AppType::Codex => Ok(""),
+            _ => Err(AppError::InvalidInput(
+                "Common-config profiles are not available for this application".to_string(),
+            )),
+        }
+    }
+
     fn normalize_provider_if_claude(app_type: &AppType, provider: &mut Provider) {
         if matches!(app_type, AppType::Claude) {
             let mut v = provider.settings_config.clone();
@@ -999,12 +1418,589 @@ impl ProviderService {
             .live_config_managed = Some(managed);
     }
 
+    fn validate_common_config_profile_reference(
+        state: &AppState,
+        app_type: &AppType,
+        provider: &Provider,
+    ) -> Result<(), AppError> {
+        let Some(profile_id) = provider
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.common_config_profile_id.as_deref())
+        else {
+            return Ok(());
+        };
+        if !Self::supports_common_config_profiles(app_type)
+            || state
+                .db
+                .get_common_config_profile(app_type.as_str(), profile_id)?
+                .is_none()
+        {
+            return Err(AppError::InvalidInput(
+                "Common-config profile does not exist for this application".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn common_config_profile_id(provider: &Provider) -> Option<&str> {
+        provider
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.common_config_profile_id.as_deref())
+    }
+
+    /// 043:无 profile 的供应商,若旧存储配置里残留通用内容,提升为自建档案并改引用。
+    ///
+    /// 前端 042 起保存提交的是路由-only 配置;旧数据快照里的通用内容(模型、MCP、审批等)
+    /// 若不抢救会丢失。此函数从现有供应商存储中按各 app 的结构解包并拆分,取通用部分,
+    /// 建档案并把 `common_config_profile_id` 指向它。仅当供应商当前无 profile 且旧存储确有
+    /// 通用内容时触发;只改 Lite DB,不写 Harness。
+    fn promote_legacy_common_to_profile_if_needed(
+        state: &AppState,
+        app_type: &AppType,
+        existing_provider: Option<&Provider>,
+        provider: &mut Provider,
+    ) -> Result<(), AppError> {
+        if !Self::supports_common_config_profiles(app_type) {
+            return Ok(());
+        }
+        // 已有 profile 的不需要提升
+        if Self::common_config_profile_id(provider).is_some() {
+            return Ok(());
+        }
+        let Some(existing) = existing_provider else {
+            return Ok(());
+        };
+        // existing 已有档案引用时,这是 detach/switch 场景(有明确语义),不提升
+        if Self::common_config_profile_id(existing).is_some() {
+            return Ok(());
+        }
+
+        // current 供应商在代理接管激活时不提升:档案引用变化会改写 live,
+        // 与接管事务冲突(接管场景由迁移/切换流程负责,不在这里抢救)。
+        let is_current =
+            crate::settings::get_effective_current_provider(state.db.as_ref(), app_type)?
+                .as_deref()
+                == Some(existing.id.as_str());
+        if is_current {
+            let takeover_enabled =
+                futures::executor::block_on(state.db.get_proxy_config_for_app(app_type.as_str()))
+                    .map(|config| config.enabled)
+                    .unwrap_or(false);
+            let live_taken_over = state
+                .proxy_service
+                .detect_takeover_in_live_config_for_app(app_type);
+            if takeover_enabled || live_taken_over {
+                return Ok(());
+            }
+        }
+
+        // 按各 app 结构解包存储配置,得到可拆分的完整文本
+        let storage_text: Option<String> = match app_type {
+            AppType::Codex => existing
+                .settings_config
+                .get("config")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            AppType::Claude => serde_json::to_string(&existing.settings_config).ok(),
+            AppType::Gemini => serde_json::to_string(&existing.settings_config).ok(),
+            _ => None,
+        };
+        let Some(text) = storage_text else {
+            return Ok(());
+        };
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+
+        let split = match crate::layered_config::split_config_text(app_type, &text) {
+            Ok(split) => split,
+            Err(_) => return Ok(()), // 旧数据无法解析时跳过提升,不阻塞保存
+        };
+        if split.common_text.trim().is_empty() {
+            return Ok(());
+        }
+
+        let profile = state
+            .db
+            .create_common_config_profile(app_type.as_str(), &split.common_text)?;
+        let meta = provider.meta.get_or_insert_with(Default::default);
+        meta.common_config_profile_id = Some(profile.id);
+        // 存储配置本身由调用方后续写入路由-only;此处只建档案 + 改引用
+        Ok(())
+    }
+
+    fn provider_with_materialized_effective_settings(
+        provider: &Provider,
+        effective_settings: Value,
+    ) -> Provider {
+        let mut effective_provider = provider.clone();
+        effective_provider.settings_config = effective_settings;
+        let meta = effective_provider.meta.get_or_insert_with(Default::default);
+        meta.common_config_profile_id = None;
+        meta.common_config_enabled = Some(false);
+        effective_provider
+    }
+
+    fn restore_common_config_live_transaction(
+        state: &AppState,
+        app_type: &AppType,
+        snapshot: &CommonConfigLiveTransactionSnapshot,
+    ) -> Result<(), AppError> {
+        let live_result = snapshot.live.restore();
+        let backup_result = snapshot.proxy_backup.as_ref().map_or(Ok(()), |backup| {
+            futures::executor::block_on(
+                state
+                    .db
+                    .save_live_backup(app_type.as_str(), backup.as_str()),
+            )
+        });
+        match (live_result, backup_result) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Err(live_error), Ok(())) => Err(live_error),
+            (Ok(()), Err(backup_error)) => Err(backup_error),
+            (Err(live_error), Err(backup_error)) => Err(AppError::Message(format!(
+                "Live and proxy backup rollback failed: {live_error}; {backup_error}"
+            ))),
+        }
+    }
+
+    fn write_common_config_live_transaction(
+        state: &AppState,
+        app_type: &AppType,
+        provider: &Provider,
+        effective_settings: Value,
+    ) -> Result<CommonConfigLiveTransactionSnapshot, AppError> {
+        let live_snapshot = live::LiveSnapshot::capture(app_type)?;
+        let proxy_config =
+            futures::executor::block_on(state.db.get_proxy_config_for_app(app_type.as_str()))?;
+        let existing_backup =
+            futures::executor::block_on(state.db.get_live_backup(app_type.as_str()))?;
+        let owns_proxy_takeover = proxy_config.enabled
+            && existing_backup.is_some()
+            && state
+                .proxy_service
+                .detect_takeover_in_live_config_for_app(app_type);
+        if proxy_config.enabled && !owns_proxy_takeover {
+            futures::executor::block_on(
+                state
+                    .proxy_service
+                    .clear_takeover_state_for_app(app_type.as_str()),
+            )
+            .map_err(AppError::Message)?;
+            return Err(AppError::Message(format!(
+                "{} proxy takeover ownership was lost; disable the foreign proxy before saving",
+                app_type.as_str()
+            )));
+        }
+        let proxy_backup = if owns_proxy_takeover {
+            existing_backup.map(|backup| backup.original_config)
+        } else {
+            None
+        };
+        let snapshot = CommonConfigLiveTransactionSnapshot {
+            live: live_snapshot,
+            proxy_backup,
+        };
+        let effective_settings = live::apply_global_defaults_to_effective_settings(
+            state.db.as_ref(),
+            app_type,
+            effective_settings,
+        )?;
+        let effective_provider =
+            Self::provider_with_materialized_effective_settings(provider, effective_settings);
+
+        let write_result = if owns_proxy_takeover && app_type == &AppType::Claude {
+            futures::executor::block_on(
+                state
+                    .proxy_service
+                    .update_live_backup_from_provider(app_type.as_str(), &effective_provider),
+            )
+            .and_then(|()| {
+                futures::executor::block_on(
+                    state
+                        .proxy_service
+                        .sync_claude_live_from_provider_while_proxy_active(&effective_provider),
+                )
+            })
+            .map_err(AppError::Message)
+        } else {
+            live::write_live_snapshot(app_type, &effective_provider)
+        };
+
+        if let Err(error) = write_result {
+            return match Self::restore_common_config_live_transaction(state, app_type, &snapshot) {
+                Ok(()) => Err(error),
+                Err(rollback_error) => Err(AppError::Message(format!(
+                    "Common-config live write failed and rollback failed: {error}; {rollback_error}"
+                ))),
+            };
+        }
+        Ok(snapshot)
+    }
+
+    fn save_provider_with_changed_common_config_profile(
+        state: &AppState,
+        app_type: &AppType,
+        existing_provider: &Provider,
+        mut provider: Provider,
+    ) -> Result<Provider, AppError> {
+        let previous_profile_id = Self::common_config_profile_id(existing_provider);
+        let next_profile_id = Self::common_config_profile_id(&provider);
+        let effective_settings = if let Some(profile_id) = next_profile_id {
+            let profile = state
+                .db
+                .get_common_config_profile(app_type.as_str(), profile_id)?
+                .ok_or_else(|| {
+                    AppError::InvalidInput(
+                        "Common-config profile does not exist for this application".to_string(),
+                    )
+                })?;
+            live::build_effective_settings_with_profile_content(
+                app_type,
+                &provider,
+                &profile.content,
+            )?
+        } else if let Some(profile_id) = previous_profile_id {
+            let profile = state
+                .db
+                .get_common_config_profile(app_type.as_str(), profile_id)?
+                .ok_or_else(|| {
+                    AppError::InvalidInput(
+                        "Common-config profile does not exist for this application".to_string(),
+                    )
+                })?;
+            live::build_effective_settings_with_profile_content(
+                app_type,
+                &provider,
+                &profile.content,
+            )?
+        } else {
+            provider.settings_config.clone()
+        };
+
+        if next_profile_id.is_none() {
+            provider.settings_config = effective_settings.clone();
+        }
+        provider
+            .meta
+            .get_or_insert_with(Default::default)
+            .common_config_enabled = Some(false);
+        Self::validate_provider_settings(app_type, &provider)?;
+
+        let is_current = crate::settings::get_effective_current_provider(&state.db, app_type)?
+            .as_deref()
+            == Some(provider.id.as_str());
+        if !is_current {
+            state.db.save_provider(app_type.as_str(), &provider)?;
+            return Ok(provider);
+        }
+
+        let live_snapshot = Self::write_common_config_live_transaction(
+            state,
+            app_type,
+            &provider,
+            effective_settings,
+        )?;
+        #[cfg(feature = "test-hooks")]
+        let injected_failure = common_config::inject_common_config_transaction_fault(
+            CommonConfigTransactionFault::AfterLiveWrite,
+        );
+        #[cfg(not(feature = "test-hooks"))]
+        let injected_failure = common_config::inject_common_config_transaction_fault();
+        if let Err(error) = injected_failure {
+            return match Self::restore_common_config_live_transaction(
+                state,
+                app_type,
+                &live_snapshot,
+            ) {
+                Ok(()) => Err(error),
+                Err(rollback_error) => Err(AppError::Message(format!(
+                    "Common-config profile reference save failed and live rollback failed: {error}; {rollback_error}"
+                ))),
+            };
+        }
+
+        match state.db.save_provider(app_type.as_str(), &provider) {
+            Ok(()) => Ok(provider),
+            Err(error) => match Self::restore_common_config_live_transaction(
+                state,
+                app_type,
+                &live_snapshot,
+            ) {
+                Ok(()) => Err(error),
+                Err(rollback_error) => Err(AppError::Message(format!(
+                    "Common-config profile reference save failed and live rollback failed: {error}; {rollback_error}"
+                ))),
+            },
+        }
+    }
+
     /// List all providers for an app type
     pub fn list(
         state: &AppState,
         app_type: AppType,
     ) -> Result<IndexMap<String, Provider>, AppError> {
-        state.db.get_all_providers(app_type.as_str())
+        let mut providers = state.db.get_all_providers(app_type.as_str())?;
+        // Codex 顶层路由字段归位:打开供应商时静默修复损坏数据(幂等,只改 Lite DB,不写 Harness)。
+        if matches!(app_type, AppType::Codex) {
+            let mut backfilled_any = false;
+            for provider in providers.values_mut() {
+                let Some(config_text) = provider
+                    .settings_config
+                    .get("config")
+                    .and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                let backfilled = backfill_codex_top_level_route_fields(config_text);
+                if backfilled != config_text {
+                    if let Some(object) = provider.settings_config.as_object_mut() {
+                        object.insert("config".to_string(), Value::String(backfilled));
+                    }
+                    backfilled_any = true;
+                }
+            }
+            if backfilled_any {
+                for provider in providers.values() {
+                    state.db.save_provider(app_type.as_str(), provider)?;
+                }
+            }
+        }
+        Ok(providers)
+    }
+
+    pub fn list_common_config_profiles(
+        state: &AppState,
+        app_type: AppType,
+    ) -> Result<Vec<crate::provider::CommonConfigProfile>, AppError> {
+        state.db.list_common_config_profiles(app_type.as_str())
+    }
+
+    pub fn create_common_config_profile(
+        state: &AppState,
+        app_type: AppType,
+    ) -> Result<crate::provider::CommonConfigProfile, AppError> {
+        let content = Self::empty_common_config_profile_content(&app_type)?;
+        state
+            .db
+            .create_common_config_profile(app_type.as_str(), content)
+    }
+
+    pub fn get_new_provider_common_config_policy(
+        state: &AppState,
+    ) -> Result<NewProviderCommonConfigPolicy, AppError> {
+        state.db.get_new_provider_common_config_policy()
+    }
+
+    pub fn save_new_provider_common_config_policy(
+        state: &AppState,
+        policy: NewProviderCommonConfigPolicy,
+    ) -> Result<NewProviderCommonConfigPolicy, AppError> {
+        for app_type in [AppType::Claude, AppType::Codex, AppType::Gemini] {
+            let profile_id = policy
+                .profile_id(&app_type)
+                .expect("profile applications have a policy selector");
+            if state
+                .db
+                .get_common_config_profile(app_type.as_str(), profile_id)?
+                .is_none()
+            {
+                return Err(AppError::InvalidInput(format!(
+                    "Common-config profile does not exist for {}",
+                    app_type.as_str()
+                )));
+            }
+        }
+        state.db.save_new_provider_common_config_policy(&policy)?;
+        Ok(policy)
+    }
+
+    pub fn apply_new_provider_common_config_policy(
+        state: &AppState,
+        app_type: AppType,
+        provider: &mut Provider,
+    ) -> Result<(), AppError> {
+        if !Self::supports_common_config_profiles(&app_type) {
+            return Ok(());
+        }
+        let policy = state.db.get_new_provider_common_config_policy()?;
+        let profile_id = policy.enabled.then(|| {
+            policy
+                .profile_id(&app_type)
+                .expect("profile applications have a policy selector")
+                .to_string()
+        });
+        provider
+            .meta
+            .get_or_insert_with(Default::default)
+            .common_config_profile_id = profile_id;
+        Self::validate_common_config_profile_reference(state, &app_type, provider)
+    }
+
+    pub fn save_common_config_profile(
+        state: &AppState,
+        app_type: AppType,
+        id: &str,
+        name: &str,
+        content: &str,
+    ) -> Result<crate::provider::CommonConfigProfile, AppError> {
+        if !Self::supports_common_config_profiles(&app_type) {
+            return Err(AppError::InvalidInput(
+                "Common-config profiles are not available for this application".to_string(),
+            ));
+        }
+
+        // 先取出档案以确定 kind
+        let Some(profile) = state.db.get_common_config_profile(app_type.as_str(), id)? else {
+            return Err(AppError::InvalidInput(
+                "Common-config profile does not exist".to_string(),
+            ));
+        };
+        let kind = profile.kind.as_str();
+
+        validate_common_config_profile_content_with_kind(&app_type, content, kind)?;
+
+        // `default` 不是镜像快照,是磁盘实时视图。直接写磁盘的通用部分,
+        // 保存后的回读由 list_profiles_with_live_default 从磁盘重渲染,
+        // 不再在 DB 中落一个会被面板覆盖的影子内容。
+        if profile.is_default {
+            if name != profile.name {
+                return Err(AppError::InvalidInput(
+                    "default 档案名称固定，不可重命名".to_string(),
+                ));
+            }
+            let value = crate::common_config_templates::parse_config_text(&app_type, content)
+                .map_err(|error| AppError::InvalidInput(error.to_string()))?;
+            if kind == "provider" {
+                crate::layered_config::save_live_provider_common_config(&app_type, &value)
+                    .map_err(|error| AppError::Message(error.to_string()))?;
+            } else {
+                crate::layered_config::save_live_common_config(&app_type, &value)
+                    .map_err(|error| AppError::Message(error.to_string()))?;
+            }
+            return crate::common_config_templates::default_profile_live_view(&app_type, &profile)
+                .map_err(|error| AppError::Message(error.to_string()));
+        }
+
+        // 服务商档案（非 default）：只更新 DB，不写磁盘；切换/保存时合并。
+        if kind == "provider" {
+            return state
+                .db
+                .update_common_config_profile(app_type.as_str(), id, name, content);
+        }
+
+        let current_provider =
+            crate::settings::get_effective_current_provider(&state.db, &app_type)?
+                .map(|current_id| state.db.get_provider_by_id(&current_id, app_type.as_str()))
+                .transpose()?
+                .flatten()
+                .filter(|provider| {
+                    provider
+                        .meta
+                        .as_ref()
+                        .and_then(|meta| meta.common_config_profile_id.as_deref())
+                        == Some(id)
+                });
+
+        let Some(mut effective_provider) = current_provider else {
+            return state
+                .db
+                .update_common_config_profile(app_type.as_str(), id, name, content);
+        };
+
+        effective_provider.settings_config = live::build_effective_settings_with_profile_content(
+            &app_type,
+            &effective_provider,
+            content,
+        )?;
+        let live_snapshot = Self::write_common_config_live_transaction(
+            state,
+            &app_type,
+            &effective_provider,
+            effective_provider.settings_config.clone(),
+        )?;
+        #[cfg(feature = "test-hooks")]
+        let injected_failure = common_config::inject_common_config_transaction_fault(
+            CommonConfigTransactionFault::AfterLiveWrite,
+        );
+        #[cfg(not(feature = "test-hooks"))]
+        let injected_failure = common_config::inject_common_config_transaction_fault();
+        if let Err(error) = injected_failure {
+            return match Self::restore_common_config_live_transaction(
+                state,
+                &app_type,
+                &live_snapshot,
+            ) {
+                Ok(()) => Err(error),
+                Err(rollback_error) => Err(AppError::Message(format!(
+                    "Common-config profile save failed and live rollback failed: {error}; {rollback_error}"
+                ))),
+            };
+        }
+
+        match state
+            .db
+            .update_common_config_profile(app_type.as_str(), id, name, content)
+        {
+            Ok(profile) => Ok(profile),
+            Err(error) => match Self::restore_common_config_live_transaction(
+                state,
+                &app_type,
+                &live_snapshot,
+            ) {
+                Ok(()) => Err(error),
+                Err(rollback_error) => Err(AppError::Message(format!(
+                    "Common-config profile save failed and live rollback failed: {error}; {rollback_error}"
+                ))),
+            },
+        }
+    }
+
+    pub fn delete_common_config_profile(
+        state: &AppState,
+        app_type: AppType,
+        id: &str,
+    ) -> Result<(), AppError> {
+        if !Self::supports_common_config_profiles(&app_type) {
+            return Err(AppError::InvalidInput(
+                "Common-config profiles are not available for this application".to_string(),
+            ));
+        }
+        state.db.delete_common_config_profile(app_type.as_str(), id)
+    }
+
+    pub fn set_provider_common_config_profile(
+        state: &AppState,
+        app_type: AppType,
+        provider_id: &str,
+        profile_id: Option<&str>,
+    ) -> Result<Provider, AppError> {
+        if !Self::supports_common_config_profiles(&app_type) {
+            return Err(AppError::InvalidInput(
+                "Common-config profiles are not available for this application".to_string(),
+            ));
+        }
+        let existing_provider = state
+            .db
+            .get_provider_by_id(provider_id, app_type.as_str())?
+            .ok_or_else(|| AppError::InvalidInput("Provider does not exist".to_string()))?;
+        let current_profile_id = Self::common_config_profile_id(&existing_provider);
+        if current_profile_id == profile_id {
+            return Ok(existing_provider);
+        }
+
+        let mut provider = existing_provider.clone();
+        let meta = provider.meta.get_or_insert_with(Default::default);
+        meta.common_config_profile_id = profile_id.map(str::to_string);
+        Self::validate_common_config_profile_reference(state, &app_type, &provider)?;
+        Self::save_provider_with_changed_common_config_profile(
+            state,
+            &app_type,
+            &existing_provider,
+            provider,
+        )
     }
 
     /// Get current provider ID
@@ -1034,6 +2030,7 @@ impl ProviderService {
         // Normalize Claude model keys
         Self::normalize_provider_if_claude(&app_type, &mut provider);
         Self::validate_provider_settings(&app_type, &provider)?;
+        Self::validate_common_config_profile_reference(state, &app_type, &provider)?;
         normalize_provider_common_config_for_storage(state.db.as_ref(), &app_type, &mut provider)?;
         if app_type.is_additive_mode() {
             Self::set_provider_live_config_managed(&mut provider, add_to_live);
@@ -1088,7 +2085,30 @@ impl ProviderService {
         // Normalize Claude model keys
         Self::normalize_provider_if_claude(&app_type, &mut provider);
         Self::validate_provider_settings(&app_type, &provider)?;
+        Self::validate_common_config_profile_reference(state, &app_type, &provider)?;
         normalize_provider_common_config_for_storage(state.db.as_ref(), &app_type, &mut provider)?;
+        Self::promote_legacy_common_to_profile_if_needed(
+            state,
+            &app_type,
+            existing_provider.as_ref(),
+            &mut provider,
+        )?;
+
+        if !provider_id_changed && Self::supports_common_config_profiles(&app_type) {
+            if let Some(existing_provider) = existing_provider.as_ref() {
+                if Self::common_config_profile_id(existing_provider)
+                    != Self::common_config_profile_id(&provider)
+                {
+                    Self::save_provider_with_changed_common_config_profile(
+                        state,
+                        &app_type,
+                        existing_provider,
+                        provider,
+                    )?;
+                    return Ok(true);
+                }
+            }
+        }
 
         if provider_id_changed {
             if !app_type.is_additive_mode() {
@@ -1237,10 +2257,26 @@ impl ProviderService {
                     .ok()
                     .flatten()
                     .is_some();
+            let takeover_enabled =
+                futures::executor::block_on(state.db.get_proxy_config_for_app(app_type.as_str()))
+                    .map(|config| config.enabled)
+                    .unwrap_or(false);
             let is_proxy_running = futures::executor::block_on(state.proxy_service.is_running());
             let live_taken_over = state
                 .proxy_service
                 .detect_takeover_in_live_config_for_app(&app_type);
+            if takeover_enabled && !live_taken_over {
+                futures::executor::block_on(
+                    state
+                        .proxy_service
+                        .clear_takeover_state_for_app(app_type.as_str()),
+                )
+                .map_err(AppError::Message)?;
+                return Err(AppError::Message(format!(
+                    "{} proxy takeover ownership was lost; disable the foreign proxy before saving",
+                    app_type.as_str()
+                )));
+            }
             let should_sync_via_proxy = is_proxy_running && (has_live_backup || live_taken_over);
 
             if should_sync_via_proxy {
@@ -1439,13 +2475,18 @@ impl ProviderService {
                 .ok()
                 .flatten()
                 .is_some();
+        let takeover_enabled =
+            futures::executor::block_on(state.db.get_proxy_config_for_app(app_type.as_str()))
+                .map(|config| config.enabled)
+                .unwrap_or(false);
         let is_proxy_running = futures::executor::block_on(state.proxy_service.is_running());
         let live_taken_over = state
             .proxy_service
             .detect_takeover_in_live_config_for_app(&app_type);
 
         // Hot-switch only when BOTH: this app is taken over AND proxy server is actually running
-        let should_hot_switch = (is_app_taken_over || live_taken_over) && is_proxy_running;
+        let should_hot_switch =
+            (takeover_enabled || is_app_taken_over || live_taken_over) && is_proxy_running;
 
         // Block switching to official providers when proxy takeover is active.
         // Using a proxy with official APIs (Anthropic/OpenAI/Google) may cause account bans.
@@ -1546,6 +2587,14 @@ impl ProviderService {
             }
         }
 
+        // Codex publishes its credential/config pair before exposing the new current provider.
+        let codex_live_written = if matches!(app_type, AppType::Codex) {
+            write_live_with_common_config(state.db.as_ref(), &app_type, provider)?;
+            true
+        } else {
+            false
+        };
+
         // Additive mode apps skip setting is_current (no such concept)
         if !app_type.is_additive_mode() {
             // Update local settings (device-level, takes priority)
@@ -1556,7 +2605,9 @@ impl ProviderService {
         }
 
         // Sync to live (write_gemini_live handles security flag internally for Gemini)
-        write_live_with_common_config(state.db.as_ref(), &app_type, provider)?;
+        if !codex_live_written {
+            write_live_with_common_config(state.db.as_ref(), &app_type, provider)?;
+        }
 
         // Hermes is additive, so "switching" doesn't overwrite a live config file
         // — we instead update the top-level `model:` section to point at this
@@ -1657,6 +2708,19 @@ impl ProviderService {
             .proxy_service
             .detect_takeover_in_live_config_for_app(&app_type);
 
+        if takeover_enabled && !live_taken_over {
+            futures::executor::block_on(
+                state
+                    .proxy_service
+                    .clear_takeover_state_for_app(app_type.as_str()),
+            )
+            .map_err(AppError::Message)?;
+            return Err(AppError::Message(format!(
+                "{} proxy takeover ownership was lost; disable the foreign proxy before syncing",
+                app_type.as_str()
+            )));
+        }
+
         if takeover_enabled && (has_live_backup || live_taken_over) {
             futures::executor::block_on(
                 state
@@ -1670,56 +2734,330 @@ impl ProviderService {
         sync_current_provider_for_app_to_live(state, &app_type)
     }
 
+    /// 把一个通用配置文本解析为规范化结构：`Codex` 用 TOML，`Claude`/`Gemini` 用 JSON。
+    /// 解析失败时返回空对象，所有比较调用方将其视为「无通用部分」。
+    fn parse_common_text_as_value(
+        app_type: &AppType,
+        text: &str,
+    ) -> Result<serde_json::Value, AppError> {
+        if text.trim().is_empty() {
+            return Ok(serde_json::Value::Object(serde_json::Map::new()));
+        }
+        match app_type {
+            AppType::Codex => {
+                serde_json::to_value(toml::from_str::<toml::Value>(text).map_err(|e| {
+                    AppError::InvalidInput(format!("Invalid Codex legacy common config: {e}"))
+                })?)
+                .map_err(|e| AppError::Message(format!("Invalid Codex common config value: {e}")))
+            }
+            _ => serde_json::from_str(text).map_err(|e| {
+                AppError::InvalidInput(format!(
+                    "Invalid {} common config JSON: {e}",
+                    app_type.as_str()
+                ))
+            }),
+        }
+    }
+
+    /// 提取 settings 中与 default（非空）共有的、**值有差异**的字段，这些是 AC5 所述
+    /// 「legacy common portion」超出 default 的部分。路由字段与被禁用的 forbidden 字段
+    /// 永远不会进入这个集合。返回值格式为原生 JSON/TOML 文本（空则空串）。
+    ///
+    /// 对比方式：结构与值与 `default_value`都反转来。对四个形参，主要最后步骤均可以匹配。
+    fn extract_differing_legacy_common(
+        app_type: &AppType,
+        settings: &Value,
+        default_value: &Value,
+        forbidden_paths: &std::collections::HashSet<String>,
+    ) -> String {
+        let filtered = Self::filter_value_to_differing_common(app_type, settings, default_value);
+        if filtered.as_object().is_some_and(serde_json::Map::is_empty) {
+            return String::new();
+        }
+        let body =
+            crate::layered_config::render_config_text(app_type, &filtered).unwrap_or_default();
+        if body.trim().is_empty() {
+            return String::new();
+        }
+        // Profiles 保存 flat env 层级，将嵌套的 `env` 平化；只有真的有字段时才保留
+        let profile_value = Self::flatten_common_for_profile(app_type, filtered);
+        // 移除 forbidden 字段
+        let profile_value =
+            Self::strip_forbidden_from_profile(app_type, profile_value, forbidden_paths);
+        let text =
+            crate::layered_config::render_config_text(app_type, &profile_value).unwrap_or_default();
+        text.trim().to_string()
+    }
+
+    /// 过滤 settings：保留字段 key 存在于 default（同路径）、且键路径值不同・非路由・非 forbidden。
+    /// 组成为新 layered common 结构性部分的 JSON Value（嵌套结构）。
+    fn filter_value_to_differing_common(
+        app_type: &AppType,
+        settings: &Value,
+        default_value: &Value,
+    ) -> serde_json::Value {
+        let mut result = serde_json::Map::new();
+        if let (Some(settings_map), Some(default_map)) =
+            (settings.as_object(), default_value.as_object())
+        {
+            for (key, settings_value) in settings_map {
+                if crate::layered_config::is_routing_path(app_type, key)
+                    || crate::layered_config::has_nested_routing_under(app_type, key)
+                {
+                    continue;
+                }
+                let Some(default_value) = default_map.get(key) else {
+                    continue;
+                };
+                if settings_value != default_value {
+                    result.insert(key.clone(), settings_value.clone());
+                }
+            }
+        }
+        serde_json::Value::Object(result)
+    }
+
+    /// Gemini 的 profile 内容约定是「env 内部字段平铺」。把嵌套的 `{"env":{...}}` 转回 flat。
+    /// 其他应用原样保留。
+    fn flatten_common_for_profile(
+        app_type: &AppType,
+        value: serde_json::Value,
+    ) -> serde_json::Value {
+        if !matches!(app_type, AppType::Gemini) {
+            return value;
+        }
+        if let Value::Object(mut map) = value {
+            if let Some(Value::Object(env_map)) = map.remove("env") {
+                for (key, value) in env_map {
+                    map.insert(key, value);
+                }
+            }
+            return Value::Object(map);
+        }
+        value
+    }
+
+    /// 从 profile 内容中移除 forbidden 字段（路径级）。仅处理顶层与一层嵌套。
+    fn strip_forbidden_from_profile(
+        app_type: &AppType,
+        mut value: serde_json::Value,
+        forbidden_paths: &std::collections::HashSet<String>,
+    ) -> serde_json::Value {
+        if let Some(map) = value.as_object_mut() {
+            for path in forbidden_paths {
+                let mut parts = path.split('.');
+                let Some(first) = parts.next() else { continue };
+                match parts.next() {
+                    None => {
+                        map.remove(first);
+                    }
+                    Some(second) => {
+                        if parts.next().is_none() {
+                            if let Some(Value::Object(nested)) = map.get_mut(first) {
+                                nested.remove(second);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // codex：仅当其生效路由前沿即可，如果需要使用先 extrinsic forbidden 的编码
+        if matches!(app_type, AppType::Codex) {
+            if let Ok(parsable) = toml::from_str::<toml::Value>(
+                &crate::layered_config::render_config_text(app_type, &value).unwrap_or_default(),
+            ) {
+                // Ok(parsable) 保持启用。没有更深入的分级解析。
+                return serde_json::to_value(parsable).unwrap_or(value);
+            }
+        }
+        value
+    }
+
     pub fn migrate_legacy_common_config_usage(
         state: &AppState,
         app_type: AppType,
         legacy_snippet: &str,
     ) -> Result<(), AppError> {
-        if app_type.is_additive_mode() || legacy_snippet.trim().is_empty() {
+        if !Self::supports_common_config_profiles(&app_type) || legacy_snippet.trim().is_empty() {
             return Ok(());
         }
 
+        let (safe_snippet, forbidden_paths) =
+            sanitize_legacy_common_config_content(&app_type, legacy_snippet)?;
+        let default_id = format!("{}-default", app_type.as_str());
+
+        // AC1: default 的内容取自 live Harness 的非路由部分；只有 live 为空时才回退到
+        // DB 备份的 legacy snippet。运行时 `list_profiles_with_live_default` 会用 live
+        // 再次覆盖显示，这里写入 DB default 行只是为了产生一个种子。
+        let live_common =
+            crate::layered_config::read_live_common_config(&app_type).unwrap_or_default();
+        let live_has_fields = live_common
+            .as_object()
+            .is_some_and(|object| !object.is_empty());
+        let default_content = if live_has_fields {
+            crate::layered_config::render_config_text(&app_type, &live_common)
+                .unwrap_or_else(|_| safe_snippet.clone())
+        } else {
+            safe_snippet.clone()
+        };
+
+        let default_common_value = if live_has_fields {
+            live_common.clone()
+        } else {
+            Self::parse_common_text_as_value(&app_type, &default_content)
+                .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()))
+        };
+
         let providers = state.db.get_all_providers(app_type.as_str())?;
+        let forbidden_paths_set: std::collections::HashSet<String> =
+            forbidden_paths.iter().cloned().collect();
+        // AC6: 相同 common 文本复用同一个迁移档案，避免重复创建。预生成 uuid 以便在单一事务内创建。
+        let mut migration_profiles: HashMap<String, String> = HashMap::new();
+        let mut owned_forbidden_paths = std::collections::HashSet::new();
+
+        // 预计算所有变更，不写 DB；所有写入将在下面的单一 savepoint 中完成（AC9）。
+        // 每个 provider 变更记两项：(原 provider id, profile_id_or_default, content_or_empty, stripped_settings)
+        struct ProviderMutation {
+            provider: crate::provider::Provider,
+        }
+        struct ProfileToCreate {
+            id: String,
+            content: String,
+        }
+        let mut provider_mutations: Vec<ProviderMutation> = Vec::new();
+        let mut profiles_to_create: Vec<ProfileToCreate> = Vec::new();
 
         for provider in providers.values() {
-            if provider
-                .meta
-                .as_ref()
-                .and_then(|meta| meta.common_config_enabled)
-                .is_some()
-            {
+            if Self::common_config_profile_id(provider).is_some() {
                 continue;
             }
-
-            if !live::provider_uses_common_config(&app_type, provider, Some(legacy_snippet)) {
+            let explicit_enabled = provider
+                .meta
+                .as_ref()
+                .and_then(|meta| meta.common_config_enabled);
+            let structurally_enabled = explicit_enabled.is_none()
+                && common_config_content_has_fields(&app_type, &safe_snippet)
+                && live::provider_uses_common_config(&app_type, provider, Some(&safe_snippet));
+            let enabled = explicit_enabled.unwrap_or(structurally_enabled);
+            if !enabled {
+                let mut detached_provider = provider.clone();
+                let meta = detached_provider.meta.get_or_insert_with(Default::default);
+                meta.common_config_enabled = Some(false);
+                meta.common_config_profile_id = None;
+                provider_mutations.push(ProviderMutation {
+                    provider: detached_provider,
+                });
                 continue;
             }
 
             let mut updated_provider = provider.clone();
-            updated_provider
-                .meta
-                .get_or_insert_with(Default::default)
-                .common_config_enabled = Some(true);
 
-            match live::remove_common_config_from_settings(
+            // AC3: 在路由边界内把 provider 的 legacy common 部分（即入参 safe_snippet 所声明、
+            // 且与值有关的字段）从 routing 中剥离开来。
+            let common_in_scope = Self::extract_differing_legacy_common(
                 &app_type,
                 &updated_provider.settings_config,
-                legacy_snippet,
-            ) {
-                Ok(settings) => updated_provider.settings_config = settings,
-                Err(err) => {
-                    log::warn!(
-                        "Failed to normalize legacy common config for {} provider '{}': {err}",
-                        app_type.as_str(),
-                        updated_provider.id
-                    );
+                &default_common_value,
+                &forbidden_paths_set,
+            );
+            let common_is_empty = common_in_scope.trim().is_empty();
+
+            // AC5/AC6: 存在超出 default 的差异字段 → 复用或预制迁移档案 uuid。
+            let profile_id = if common_is_empty {
+                default_id.clone()
+            } else {
+                match migration_profiles.get(common_in_scope.trim()) {
+                    Some(existing_id) => existing_id.clone(),
+                    None => {
+                        let new_id = uuid::Uuid::new_v4().to_string();
+                        migration_profiles
+                            .insert(common_in_scope.trim().to_string(), new_id.clone());
+                        profiles_to_create.push(ProfileToCreate {
+                            id: new_id.clone(),
+                            content: common_in_scope.clone(),
+                        });
+                        new_id
+                    }
                 }
+            };
+
+            let reference_content = if common_is_empty {
+                default_content.clone()
+            } else {
+                common_in_scope.clone()
+            };
+            let mut stripped_settings = live::remove_common_config_from_settings(
+                &app_type,
+                &updated_provider.settings_config,
+                &reference_content,
+            )?;
+
+            if !forbidden_paths.is_empty() {
+                stripped_settings = materialize_legacy_forbidden_fields(
+                    &app_type,
+                    &stripped_settings,
+                    legacy_snippet,
+                )?;
+                owned_forbidden_paths.extend(forbidden_paths.iter().cloned());
             }
 
-            state
-                .db
-                .save_provider(app_type.as_str(), &updated_provider)?;
+            let meta = updated_provider.meta.get_or_insert_with(Default::default);
+            meta.common_config_enabled = Some(true);
+            meta.common_config_profile_id = Some(profile_id);
+            updated_provider.settings_config = stripped_settings;
+            provider_mutations.push(ProviderMutation {
+                provider: updated_provider,
+            });
         }
+
+        let orphan_paths: Vec<String> = forbidden_paths
+            .into_iter()
+            .filter(|path| !owned_forbidden_paths.contains(path))
+            .collect();
+        let report = serde_json::json!({"paths": orphan_paths});
+
+        // AC9: 所有 Lite DB 写入都在单一 savepoint 里。任一步出错 → 全量回滚并返回错误。
+        let mut conn = crate::database::lock_conn!(state.db.conn);
+        let tx = conn
+            .transaction()
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        {
+            crate::database::Database::replace_common_config_profile_content_for_migration_on_conn(
+                &tx,
+                app_type.as_str(),
+                &default_id,
+                &default_content,
+            )?;
+            for profile in &profiles_to_create {
+                crate::database::Database::create_common_config_profile_with_id_on_tx(
+                    &tx,
+                    app_type.as_str(),
+                    profile.content.trim(),
+                    Some(&profile.id),
+                )?;
+            }
+            for mutation in &provider_mutations {
+                #[cfg(feature = "test-hooks")]
+                inject_common_config_transaction_fault(
+                    CommonConfigTransactionFault::MigrationSaveProvider,
+                )?;
+                crate::database::Database::save_provider_on_tx(
+                    &tx,
+                    app_type.as_str(),
+                    &mutation.provider,
+                )?;
+            }
+            crate::database::Database::set_setting_on_conn(
+                &tx,
+                &format!("common_config_migration_report_{}", app_type.as_str()),
+                &report.to_string(),
+            )?;
+            crate::database::Database::delete_setting_on_conn(
+                &tx,
+                &format!("common_config_{}", app_type.as_str()),
+            )?;
+        }
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
 
         Ok(())
     }
@@ -1803,6 +3141,8 @@ impl ProviderService {
             "ANTHROPIC_REASONING_MODEL", // legacy: 已废弃，但旧配置可能残留
             "ANTHROPIC_DEFAULT_HAIKU_MODEL",
             "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+            "ANTHROPIC_DEFAULT_FABLE_MODEL",
+            "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME",
             "ANTHROPIC_DEFAULT_OPUS_MODEL",
             "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME",
             "ANTHROPIC_DEFAULT_SONNET_MODEL",
@@ -1836,6 +3176,8 @@ impl ProviderService {
             }
         }
 
+        config = sanitize_extracted_json_common_config(&AppType::Claude, &config);
+
         // Check if result is empty
         if config.as_object().is_none_or(|obj| obj.is_empty()) {
             return Ok("{}".to_string());
@@ -1857,37 +3199,7 @@ impl ProviderService {
             return Ok(String::new());
         }
 
-        let mut doc = config_toml
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|e| AppError::Message(format!("TOML parse error: {e}")))?;
-
-        // Remove provider-specific fields.
-        let root = doc.as_table_mut();
-        root.remove("model");
-        root.remove("model_provider");
-        // Legacy/alt formats might use a top-level base_url.
-        root.remove("base_url");
-
-        // Remove entire model_providers table (provider-specific configuration)
-        root.remove("model_providers");
-
-        // Clean up multiple empty lines (keep at most one blank line).
-        let mut cleaned = String::new();
-        let mut blank_run = 0usize;
-        for line in doc.to_string().lines() {
-            if line.trim().is_empty() {
-                blank_run += 1;
-                if blank_run <= 1 {
-                    cleaned.push('\n');
-                }
-                continue;
-            }
-            blank_run = 0;
-            cleaned.push_str(line);
-            cleaned.push('\n');
-        }
-
-        Ok(cleaned.trim().to_string())
+        sanitize_extracted_codex_common_config(config_toml)
     }
 
     /// Extract common config for Gemini (JSON format)
@@ -1901,9 +3213,6 @@ impl ProviderService {
         let mut snippet = serde_json::Map::new();
         if let Some(env) = env {
             for (key, value) in env {
-                if key == "GOOGLE_GEMINI_BASE_URL" || key == "GEMINI_API_KEY" {
-                    continue;
-                }
                 let Value::String(v) = value else {
                     continue;
                 };
@@ -1914,11 +3223,13 @@ impl ProviderService {
             }
         }
 
-        if snippet.is_empty() {
+        let sanitized =
+            sanitize_extracted_json_common_config(&AppType::Gemini, &Value::Object(snippet));
+        if sanitized.as_object().is_none_or(|object| object.is_empty()) {
             return Ok("{}".to_string());
         }
 
-        serde_json::to_string_pretty(&Value::Object(snippet))
+        serde_json::to_string_pretty(&sanitized)
             .map_err(|e| AppError::Message(format!("Serialization failed: {e}")))
     }
 
@@ -2042,44 +3353,6 @@ impl ProviderService {
         Ok(true)
     }
 
-    /// Query provider usage (re-export)
-    pub async fn query_usage(
-        state: &AppState,
-        app_type: AppType,
-        provider_id: &str,
-    ) -> Result<UsageResult, AppError> {
-        usage::query_usage(state, app_type, provider_id).await
-    }
-
-    /// Test usage script (re-export)
-    #[allow(clippy::too_many_arguments)]
-    pub async fn test_usage_script(
-        state: &AppState,
-        app_type: AppType,
-        provider_id: &str,
-        script_code: &str,
-        timeout: u64,
-        api_key: Option<&str>,
-        base_url: Option<&str>,
-        access_token: Option<&str>,
-        user_id: Option<&str>,
-        template_type: Option<&str>,
-    ) -> Result<UsageResult, AppError> {
-        usage::test_usage_script(
-            state,
-            app_type,
-            provider_id,
-            script_code,
-            timeout,
-            api_key,
-            base_url,
-            access_token,
-            user_id,
-            template_type,
-        )
-        .await
-    }
-
     pub(crate) fn write_gemini_live(provider: &Provider) -> Result<(), AppError> {
         write_gemini_live(provider)
     }
@@ -2173,19 +3446,6 @@ impl ProviderService {
                         "Hermes configuration must be a JSON object",
                     ));
                 }
-            }
-        }
-
-        // Validate and clean UsageScript configuration (common for all app types)
-        if let Some(meta) = &provider.meta {
-            if let Some(multiplier) = meta.cost_multiplier.as_deref() {
-                validate_cost_multiplier(multiplier)?;
-            }
-            if let Some(source) = meta.pricing_model_source.as_deref() {
-                validate_pricing_source(source)?;
-            }
-            if let Some(usage_script) = &meta.usage_script {
-                validate_usage_script(usage_script)?;
             }
         }
 
@@ -2540,6 +3800,13 @@ impl ProviderService {
                 let mut merged = existing.settings_config.clone();
                 Self::merge_json(&mut merged, &claude_provider.settings_config);
                 claude_provider.settings_config = merged;
+                Self::preserve_common_config_profile(&existing, &mut claude_provider);
+            } else {
+                Self::apply_new_provider_common_config_policy(
+                    state,
+                    AppType::Claude,
+                    &mut claude_provider,
+                )?;
             }
             state.db.save_provider("claude", &claude_provider)?;
         } else {
@@ -2555,6 +3822,13 @@ impl ProviderService {
                 let mut merged = existing.settings_config.clone();
                 Self::merge_json(&mut merged, &codex_provider.settings_config);
                 codex_provider.settings_config = merged;
+                Self::preserve_common_config_profile(&existing, &mut codex_provider);
+            } else {
+                Self::apply_new_provider_common_config_policy(
+                    state,
+                    AppType::Codex,
+                    &mut codex_provider,
+                )?;
             }
             state.db.save_provider("codex", &codex_provider)?;
         } else {
@@ -2569,6 +3843,13 @@ impl ProviderService {
                 let mut merged = existing.settings_config.clone();
                 Self::merge_json(&mut merged, &gemini_provider.settings_config);
                 gemini_provider.settings_config = merged;
+                Self::preserve_common_config_profile(&existing, &mut gemini_provider);
+            } else {
+                Self::apply_new_provider_common_config_policy(
+                    state,
+                    AppType::Gemini,
+                    &mut gemini_provider,
+                )?;
             }
             state.db.save_provider("gemini", &gemini_provider)?;
         } else {
@@ -2577,6 +3858,17 @@ impl ProviderService {
         }
 
         Ok(true)
+    }
+
+    fn preserve_common_config_profile(existing: &Provider, generated: &mut Provider) {
+        let profile_id = existing
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.common_config_profile_id.clone());
+        generated
+            .meta
+            .get_or_insert_with(Default::default)
+            .common_config_profile_id = profile_id;
     }
 
     /// 递归合并 JSON：base 为底，patch 覆盖同名字段

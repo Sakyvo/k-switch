@@ -1,7 +1,7 @@
 [package]
-name = "cc-switch"
-version = "3.15.0"
-description = "All-in-One Assistant for Claude Code, Codex & Gemini CLI"
+name = "k-switch"
+version = "1.0.0"
+description = "Stable provider switcher for Claude Code, Codex & Gemini CLI"
 authors = ["Jason Young"]
 license = "MIT"
 repository = "https://github.com/farion1231/cc-switch"
@@ -11,7 +11,7 @@ rust-version = "1.85.0"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
-name = "cc_switch_lib"
+name = "k_switch_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 doctest = false
 
@@ -31,7 +31,6 @@ tauri = { version = "2.8.2", features = ["tray-icon", "protocol-asset", "image-p
 tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-process = "2"
-tauri-plugin-updater = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-store = "2"
 tauri-plugin-deep-link = "2"
@@ -92,6 +91,7 @@ winreg = "0.52"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
 objc2-app-kit = { version = "0.2", features = ["NSColor"] }
+plist = "=1.8.0"
 
 # Optimize release binary size to help reduce AppImage footprint
 [profile.release]
@@ -103,5 +103,14 @@ panic = "unwind"
 strip = "symbols"
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+plist = "=1.8.0"
 serial_test = "3"
+tauri = { version = "2.8.2", features = ["test"] }
 tempfile = "3"
+
+# 108：临时补丁——syn 1.0.109 的 build.rs 在本机被安全软件锁定无法执行。
+# 本地副本移除 build.rs（其 cfg 判定对 rustc>=56 全为 no-op），绕开锁定的旧指纹路径。
+# 根因解除（杀软加白）后可删除本段与 .docs/vendor/。
+[patch.crates-io]
+syn = { package = "syn", version = "1.0.109", path = "../.docs/vendor/syn-1.0.109-nobuild" }

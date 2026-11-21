@@ -98,10 +98,11 @@ export const ProviderIcon: React.FC<ProviderIconProps> = ({
     );
   }
 
-  // Fallback：显示首字母
+  // Fallback：显示首字母。按空格分词取每词首字母（至多 2 个，同上游 3.15.0：
+  // "Any Akane"→"AA"，单词名如 "Elysiver"/"胖猫" 只取 1 个字符）。
   if (showFallback) {
-    const initials = name
-      .split(" ")
+    const words = name.trim().split(/\s+/).filter(Boolean);
+    const initials = words
       .map((word) => word[0])
       .join("")
       .toUpperCase()

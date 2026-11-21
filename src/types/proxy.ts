@@ -49,7 +49,13 @@ export interface ProxyTakeoverStatus {
   opencode: boolean;
   openclaw: boolean;
   hermes: boolean;
+  pi?: boolean;
+  claudeOwnership?: TakeoverOwnership;
+  codexOwnership?: TakeoverOwnership;
+  geminiOwnership?: TakeoverOwnership;
 }
+
+export type TakeoverOwnership = "none" | "owned" | "foreign";
 
 export interface ProviderHealth {
   provider_id: string;

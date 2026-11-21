@@ -18,7 +18,6 @@
 //! └── dao/          - 数据访问对象
 //!     ├── providers.rs
 //!     ├── mcp.rs
-//!     ├── prompts.rs
 //!     ├── skills.rs
 //!     └── settings.rs
 //! ```
@@ -32,11 +31,7 @@ mod schema;
 mod tests;
 
 // DAO 类型导出供外部使用
-pub(crate) use dao::providers_seed::CLAUDE_DESKTOP_OFFICIAL_PROVIDER_ID;
-pub(crate) use dao::proxy::{
-    validate_cost_multiplier, validate_pricing_source, PRICING_SOURCE_REQUEST,
-    PRICING_SOURCE_RESPONSE,
-};
+pub(crate) use dao::providers_seed::{is_official_seed_id, CLAUDE_DESKTOP_OFFICIAL_PROVIDER_ID};
 pub use dao::FailoverQueueItem;
 
 use crate::config::get_app_config_dir;
@@ -49,7 +44,7 @@ use std::sync::Mutex;
 
 /// 当前 Schema 版本号
 /// 每次修改表结构时递增，并在 schema.rs 中添加相应的迁移逻辑
-pub(crate) const SCHEMA_VERSION: i32 = 10;
+pub(crate) const SCHEMA_VERSION: i32 = 16;
 
 /// 安全地序列化 JSON，避免 unwrap panic
 pub(crate) fn to_json_string<T: Serialize>(value: &T) -> Result<String, AppError> {
@@ -91,9 +86,9 @@ fn register_db_change_hook(conn: &Connection) {
 impl Database {
     /// 初始化数据库连接并创建表
     ///
-    /// 数据库文件位于 `~/.cc-switch/cc-switch.db`
+    /// 数据库文件位于 `~/.k-switch/k-switch.db`
     pub fn init() -> Result<Self, AppError> {
-        let db_path = get_app_config_dir().join("cc-switch.db");
+        let db_path = get_app_config_dir().join(crate::identity::DATABASE_FILENAME);
         let db_exists = db_path.exists();
 
         // 确保父目录存在
@@ -138,14 +133,10 @@ impl Database {
         if let Err(e) = db.ensure_incremental_auto_vacuum() {
             log::warn!("Failed to ensure incremental auto-vacuum: {e}");
         }
-        db.ensure_model_pricing_seeded()?;
 
         // Startup cleanup: prune old logs and reclaim space
         if let Err(e) = db.cleanup_old_stream_check_logs(7) {
             log::warn!("Startup stream_check_logs cleanup failed: {e}");
-        }
-        if let Err(e) = db.rollup_and_prune(30) {
-            log::warn!("Startup rollup_and_prune failed: {e}");
         }
         // Reclaim disk space after cleanup
         {
@@ -173,9 +164,43 @@ impl Database {
             conn: Mutex::new(conn),
         };
         db.create_tables()?;
-        db.ensure_model_pricing_seeded()?;
 
         Ok(db)
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn table_exists_for_test(&self, table: &str) -> Result<bool, AppError> {
+        let conn = lock_conn!(self.conn);
+        let exists: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+            [table],
+            |row| row.get(0),
+        )?;
+        Ok(exists != 0)
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn runtime_record_counts_for_test(
+        &self,
+    ) -> Result<std::collections::HashMap<String, i64>, AppError> {
+        let conn = lock_conn!(self.conn);
+        let mut counts = std::collections::HashMap::new();
+        for table in [
+            "provider_health",
+            "stream_check_logs",
+            "prompts",
+            "proxy_live_backup",
+        ] {
+            let count = conn
+                .query_row(&format!("SELECT COUNT(*) FROM \"{table}\""), [], |row| {
+                    row.get(0)
+                })
+                .map_err(|error| {
+                    AppError::Database(format!("Count test records in {table} failed: {error}"))
+                })?;
+            counts.insert(table.to_string(), count);
+        }
+        Ok(counts)
     }
 
     pub(crate) fn get_auto_vacuum_mode(conn: &Connection) -> Result<i32, AppError> {
@@ -256,15 +281,6 @@ impl Database {
         let conn = lock_conn!(self.conn);
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM mcp_servers", [], |row| row.get(0))
-            .map_err(|e| AppError::Database(e.to_string()))?;
-        Ok(count == 0)
-    }
-
-    /// 检查提示词表是否为空
-    pub fn is_prompts_table_empty(&self) -> Result<bool, AppError> {
-        let conn = lock_conn!(self.conn);
-        let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM prompts", [], |row| row.get(0))
             .map_err(|e| AppError::Database(e.to_string()))?;
         Ok(count == 0)
     }

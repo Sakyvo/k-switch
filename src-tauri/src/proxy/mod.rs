@@ -7,11 +7,9 @@ pub mod cache_injector;
 pub mod circuit_breaker;
 pub mod copilot_optimizer;
 pub mod error;
-pub mod error_mapper;
 pub(crate) mod failover_switch;
 mod forwarder;
 pub mod gemini_url;
-pub mod handler_config;
 pub mod handler_context;
 mod handlers;
 mod health;
@@ -32,7 +30,6 @@ pub mod thinking_budget_rectifier;
 pub mod thinking_optimizer;
 pub mod thinking_rectifier;
 pub(crate) mod types;
-pub mod usage;
 
 // 公开导出给外部使用（commands, services等模块需要）
 #[allow(unused_imports)]
@@ -44,7 +41,7 @@ pub use error::ProxyError;
 #[allow(unused_imports)]
 pub use provider_router::ProviderRouter;
 #[allow(unused_imports)]
-pub use response_handler::{NonStreamHandler, ResponseType, StreamHandler};
+pub use response_handler::{ResponseType, StreamHandler};
 #[allow(unused_imports)]
 pub use session::{
     extract_session_id, ClientFormat, ProxySession, SessionIdResult, SessionIdSource,

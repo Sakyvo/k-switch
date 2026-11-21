@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "CC Switch",
+    "title": "K Switch",
     "description": "Claude Code・Codex・Gemini CLI のためのオールインワンアシスタント"
   },
   "common": {
@@ -40,12 +40,16 @@
     "deleting": "削除中...",
     "auto": "自動",
     "enabled": "有効",
-    "notSet": "未設定"
+    "notSet": "未設定",
+    "duplicate": "複製",
+    "searchModels": "モデル ID を検索",
+    "selectModelNoMatch": "一致するモデルがありません",
+    "selectModelTitle": "モデルを選択"
   },
   "firstRunNotice": {
-    "title": "CC Switch へようこそ",
-    "bodyDefault": "CC Switch は Claude Code / Codex / Gemini CLI の複数プロバイダーをワンクリックで切り替えられるツールです。すでにこれらのツールを設定済みの場合、CC Switch は現在の設定を「default」という名前のプロバイダーとして自動的に保存するので、既存の設定が失われることはありません。",
-    "bodyOfficial": "リストには「Official（公式）」プリセットも用意されており、公式バージョンに戻したくなったらクリックするだけで切り替えられます。切り替える前に現在の設定は自動で default にバックアップされるので、自由に行き来できます。これが CC Switch の仕組みです 😊",
+    "title": "K Switch へようこそ",
+    "bodyDefault": "K Switch は Claude Code / Codex / Gemini CLI の複数プロバイダーをワンクリックで切り替えられるツールです。すでにこれらのツールを設定済みの場合、K Switch は現在の設定を「default」という名前のプロバイダーとして自動的に保存するので、既存の設定が失われることはありません。",
+    "bodyOfficial": "リストには「Official（公式）」プリセットも用意されており、公式バージョンに戻したくなったらクリックするだけで切り替えられます。切り替える前に現在の設定は自動で default にバックアップされるので、自由に行き来できます。これが K Switch の仕組みです 😊",
     "confirm": "了解しました"
   },
   "apiKeyInput": {
@@ -65,6 +69,42 @@
     "guideReassurance": "ご安心ください：元の設定はデフォルトプロバイダーに安全に保存されており、失われることはありません。",
     "emptyTitle": "共通設定スニペットがまだありません",
     "emptyHint": "下の「編集内容から抽出」ボタンをクリックして、現在の設定から再利用可能な部分を抽出してください"
+  },
+  "commonConfigProfiles": {
+    "profileLabel": "共通設定プロファイル",
+    "providerProfileLabel": "プロバイダー設定プロファイル",
+    "none": "プロファイルなし",
+    "noneHint": "共通設定プロファイルを使用せず、このプロバイダー自身の設定のみを書き込みます。",
+    "appliedHint": "保存すると、このプロファイルがプロバイダーの基本設定にマージされます。",
+    "manage": "プロファイル管理",
+    "title": "{{app}} 共通設定プロファイル",
+    "name": "プロファイル名",
+    "content": "プロファイル内容",
+    "claudeFormatHint": "JSON 形式。保存時に settings.json へマージされます。",
+    "codexFormatHint": "TOML 形式。保存時に config.toml の末尾へ追記されます。",
+    "create": "新規プロファイル",
+    "saveProfile": "プロファイルを保存",
+    "delete": "プロファイルを削除",
+    "extract": "ディスクから取り込み",
+    "apply": "ディスクへ適用",
+    "kindGlobal": "グローバル",
+    "kindProvider": "プロバイダー",
+    "loadFailed": "共通設定プロファイルの読み込みに失敗しました：{{error}}",
+    "saveFailed": "共通設定プロファイルの保存に失敗しました：{{error}}",
+    "createFailed": "共通設定プロファイルの作成に失敗しました：{{error}}",
+    "deleteTitle": "共通設定プロファイルを削除",
+    "deleteMessage": "プロファイル「{{name}}」を削除しますか？",
+    "deleteFailed": "共通設定プロファイルの削除に失敗しました：{{error}}",
+    "applyFailed": "共通設定プロファイルの適用に失敗しました：{{error}}",
+    "extractFailed": "ディスクからの取り込みに失敗しました：{{error}}",
+    "dirtyTitle": "未保存の変更を破棄しますか？",
+    "dirtyMessage": "このプロファイルには未保存の変更があり、失われます。",
+    "discard": "変更を破棄",
+    "continueEditing": "編集を続ける",
+    "saved": "プロファイルを保存しました",
+    "created": "プロファイルを作成しました",
+    "deleted": "プロファイルを削除しました",
+    "applied": "ディスクへ適用しました"
   },
   "claudeConfig": {
     "configLabel": "Claude Code settings.json (JSON) *",
@@ -110,6 +150,8 @@
     "enable": "有効化",
     "inUse": "使用中",
     "blockedByProxy": "ブロック",
+    "editProviderNamed": "{{app}} プロバイダーを編集",
+    "addProviderNamed": "{{app}} プロバイダーを追加",
     "editProvider": "プロバイダーを編集",
     "editProviderHint": "保存すると現在のプロバイダーにすぐ反映されます。",
     "deleteProvider": "プロバイダーを削除",
@@ -171,7 +213,8 @@
         "oauthHint": "Google 公式は OAuth 個人認証を使用するため API Key は不要です。初回利用時にブラウザが開きます。",
         "apiKeyPlaceholder": "Gemini API Key を入力"
       }
-    }
+    },
+    "confirmDuplicate": "プロバイダー {{name}} を複製しますか？"
   },
   "claudeCode": {
     "needsRouting": "ルーティングが必要",
@@ -189,7 +232,7 @@
     "modelMappingOffHint": "プロバイダーがネイティブの Claude シリーズモデルを提供していない場合は、このスイッチを有効にしてください。",
     "modelMappingOnHint": "Claude Desktop は現在モデル ID を制限しています。お使いのプロバイダーが Claude 系列以外のモデルを提供する場合、このスイッチを有効にし、使用中はローカルルーティングを起動したままにしてください。",
     "routeMapTitle": "モデルマッピング",
-    "routeMapHint": "モデル役割を選ぶと、CC Switch が Claude Desktop 互換ルートを自動生成します。DeepSeek や Kimi などのブランド名はメニュー表示名に入れ、実際のリクエストモデルは右側の入力どおりに送信されます。",
+    "routeMapHint": "モデル役割を選ぶと、K Switch が Claude Desktop 互換ルートを自動生成します。DeepSeek や Kimi などのブランド名はメニュー表示名に入れ、実際のリクエストモデルは右側の入力どおりに送信されます。",
     "routeModelLabel": "モデル役割",
     "routeRoleSonnet": "Sonnet",
     "routeRoleOpus": "Opus",
@@ -225,7 +268,7 @@
     "providerDeleted": "プロバイダーを削除しました",
     "switchSuccess": "切り替え成功！",
     "claudeDesktopRestartRequired": "切り替えました。反映するには Claude Desktop を再起動してください",
-    "claudeDesktopProxyRestartRequired": "切り替えました。CC Switch を起動したまま Claude Desktop を再起動してください",
+    "claudeDesktopProxyRestartRequired": "切り替えました。K Switch を起動したまま Claude Desktop を再起動してください",
     "addToConfigSuccess": "設定に追加しました",
     "removeFromConfigSuccess": "設定から削除しました",
     "switchFailedTitle": "切り替えに失敗しました",
@@ -266,7 +309,7 @@
     "deleteProvider": "プロバイダーを削除",
     "deleteProviderMessage": "プロバイダー「{{name}}」を削除してもよろしいですか？この操作は元に戻せません。",
     "removeProvider": "プロバイダーを解除",
-    "removeProviderMessage": "プロバイダー「{{name}}」を設定から解除してもよろしいですか？\n\n解除後、このプロバイダーは無効になりますが、設定データは CC Switch に保持されます。いつでも再追加できます。",
+    "removeProviderMessage": "プロバイダー「{{name}}」を設定から解除してもよろしいですか？\n\n解除後、このプロバイダーは無効になりますが、設定データは K Switch に保持されます。いつでも再追加できます。",
     "proxy": {
       "title": "ローカルルーティングの有効化",
       "message": "ローカルルーティングは上級機能です。有効にする前に、その仕組みを理解していることをご確認ください。\n\n適切な設定方法については、関連ドキュメントまたはプロバイダーにご相談ください。",
@@ -341,7 +384,7 @@
       },
       "globalProxy": {
         "title": "グローバル送信プロキシ",
-        "description": "CC Switch が外部 API にアクセスする際のプロキシを設定"
+        "description": "K Switch が外部 API にアクセスする際のプロキシを設定"
       },
       "data": {
         "title": "データ管理",
@@ -411,7 +454,7 @@
     "themeDark": "ダーク",
     "themeSystem": "システム",
     "importExport": "SQL インポート/エクスポート",
-    "importExportHint": "移行や復元用にデータベースの SQL バックアップをインポート/エクスポートします（インポートは CC Switch がエクスポートしたバックアップのみ対応）。",
+    "importExportHint": "移行や復元用にデータベースの SQL バックアップをインポート/エクスポートします（インポートは K Switch がエクスポートしたバックアップのみ対応）。",
     "exportConfig": "SQL バックアップをエクスポート",
     "selectConfigFile": "SQL ファイルを選択",
     "noFileSelected": "ファイルが選択されていません。",
@@ -501,7 +544,7 @@
         "synologyHint": "Synology の「パッケージセンター」で WebDAV Server パッケージをインストール・有効化してください。",
         "custom": "カスタム"
       },
-      "remoteRootDefault": "デフォルト: cc-switch-sync",
+      "remoteRootDefault": "デフォルト: k-switch-sync",
       "profileDefault": "デフォルト: default",
       "saveAndTestSuccess": "設定を保存しました。接続正常です",
       "saveAndTestFailed": "設定を保存しましたが、接続テストに失敗しました：{{error}}",
@@ -547,7 +590,7 @@
     "windowBehavior": "ウィンドウ動作",
     "windowBehaviorHint": "最小化動作や Claude プラグイン連携を設定します。",
     "launchOnStartup": "起動時に自動実行",
-    "launchOnStartupDescription": "システム起動時に CC Switch を自動起動します",
+    "launchOnStartupDescription": "システム起動時に K Switch を自動起動します",
     "silentStartup": "サイレント起動",
     "silentStartupDescription": "起動時にメインウィンドウを表示せず、トレイのみで起動",
     "autoLaunchFailed": "自動起動の設定に失敗しました",
@@ -569,10 +612,10 @@
     },
     "skillStorage": {
       "title": "スキル保存場所",
-      "description": "CC Switch がスキルのマスターコピーを保存するディレクトリを選択します",
-      "ccSwitch": "CC Switch",
+      "description": "K Switch がスキルのマスターコピーを保存するディレクトリを選択します",
+      "ccSwitch": "K Switch",
       "unified": "~/.agents/skills",
-      "ccSwitchHint": "スキルは ~/.cc-switch/skills/ に保存され、シンボリックリンクまたはコピーで各アプリに同期されます。",
+      "ccSwitchHint": "スキルは ~/.k-switch/skills/ に保存され、シンボリックリンクまたはコピーで各アプリに同期されます。",
       "unifiedHint": "スキルは ~/.agents/skills/ に保存されます（Agent Skills オープン標準）。対応ツール（Claude Code、Codex、Gemini CLI など）はこのディレクトリのスキルを直接検出します。",
       "confirmTitle": "スキル保存場所の移行",
       "confirmMessage": "{{count}} 個のスキルを新しい場所に移動します。続行しますか？",
@@ -618,9 +661,9 @@
     },
     "configDirectoryOverride": "設定ディレクトリの上書き（詳細）",
     "configDirectoryDescription": "WSL などで Claude Code や Codex を使う場合、ここで設定ディレクトリを WSL 側に合わせるとデータを揃えられます。",
-    "appConfigDir": "CC Switch 設定ディレクトリ",
-    "appConfigDirDescription": "CC Switch の保存場所をカスタマイズします（クラウド同期フォルダを指定すると設定を同期できます）",
-    "browsePlaceholderApp": "例: C:\\\\Users\\\\Administrator\\\\.cc-switch",
+    "appConfigDir": "K Switch 設定ディレクトリ",
+    "appConfigDirDescription": "K Switch の保存場所をカスタマイズします（クラウド同期フォルダを指定すると設定を同期できます）",
+    "browsePlaceholderApp": "例: C:\\\\Users\\\\Administrator\\\\.k-switch",
     "claudeConfigDir": "Claude Code 設定ディレクトリ",
     "claudeConfigDirDescription": "Claude の設定ディレクトリ（settings.json）を上書きし、claude.json（MCP）も同じ場所に置きます。",
     "codexConfigDir": "Codex 設定ディレクトリ",
@@ -674,7 +717,7 @@
     "importFailedError": "設定のインポートに失敗しました: {{message}}",
     "exportFailedError": "設定のエクスポートに失敗しました:",
     "restartRequired": "再起動が必要です",
-    "restartRequiredMessage": "CC Switch の設定ディレクトリを変更すると再起動が必要です。今すぐ再起動しますか？",
+    "restartRequiredMessage": "K Switch の設定ディレクトリを変更すると再起動が必要です。今すぐ再起動しますか？",
     "restartNow": "今すぐ再起動",
     "restartLater": "後で再起動",
     "restartFailed": "アプリの再起動に失敗しました。手動で閉じて再度開いてください。",
@@ -708,7 +751,57 @@
       "defaultCostMultiplierRequired": "デフォルト倍率は必須です",
       "defaultCostMultiplierInvalid": "デフォルト倍率の形式が正しくありません"
     },
-    "saveFailedGeneric": "保存に失敗しました。もう一度お試しください"
+    "saveFailedGeneric": "保存に失敗しました。もう一度お試しください",
+    "pageAnimations": "ページアニメーション",
+    "pageAnimationsDescription": "ページ遷移アニメーションを有効にします",
+    "pageAnimationSpeed": "アニメーション速度",
+    "pageAnimationSpeedValue": "速度の値",
+    "pageAnimationSpeedOff": "0.00 = off",
+    "trayMenuOnLeftClick": "左クリックでメインウィンドウを開く",
+    "trayMenuOnLeftClickDescription": "有効にするとトレイアイコンの左クリックでメインウィンドウを直接開き、無効の場合はメニューを表示します",
+    "aboutLite": {
+      "appConfigPath": "K Switch 設定ファイル",
+      "attribution": "帰属",
+      "attributionHint": "本アプリは上流の CC Switch（MIT ライセンス）を基にした二次開発で、すべてのオリジナル著作権表示を保持しています。",
+      "buildInformation": "ビルド情報",
+      "copyPath": "パスをコピー",
+      "copyright": "© farion1231 と CC Switch コントリビューター（MIT）；K Switch フォークはその上で開発を継続",
+      "dataDir": "データディレクトリ",
+      "dataDirFallback": "データディレクトリをフォールバックしました（{{reason}}）",
+      "environmentDiagnostics": "環境診断",
+      "environmentDiagnosticsHint": "各モデル CLI のインストール環境とバージョンを検出",
+      "latestVersion": "最新バージョン",
+      "license": "ライセンス",
+      "liteVersion": "K Switch バージョン",
+      "localPaths": "ローカルパス",
+      "localPathsHint": "各アプリの設定ファイルのディスク上の実際の場所",
+      "pathCopied": "パスをコピーしました",
+      "pathCopyFailed": "コピーに失敗しました",
+      "piProfiles": "pi モデル既定プロファイル表",
+      "piProfilesAutoUpdate": "自動で更新を確認",
+      "piProfilesAutoUpdateHint": "1 日 1 回確認します。無効にしても手動確認は可能です。",
+      "piProfilesContextWindow": "コンテキストウィンドウ",
+      "piProfilesEntries": "件数",
+      "piProfilesHint": "厳選されたモデル差分表（pi-model-profiles.md）。 「モデルを追加」はキーワードで事前入力します。未掲載のモデルは汎用フォールバック値を使用します。",
+      "piProfilesInput": "入力",
+      "piProfilesKeyword": "キーワード",
+      "piProfilesLastFetched": "最終更新",
+      "piProfilesMaxTokens": "最大出力",
+      "piProfilesNever": "なし",
+      "piProfilesOpen": "pi モデルの既定値テーブルを見る",
+      "piProfilesRefresh": "更新を確認",
+      "piProfilesRefreshFailed": "確認に失敗しました。ローカル版を使用します",
+      "piProfilesRestoreBuiltin": "内蔵版に戻す",
+      "piProfilesRestoreHint": "ローカルキャッシュを削除して内蔵版に戻し、自動確認をオフにします。",
+      "piProfilesSourceBuiltin": "内蔵版",
+      "piProfilesSourceRemote": "リモート版",
+      "piProfilesTextOnly": "テキストのみ",
+      "piProfilesThinking": "thinking マッピング",
+      "summary": "K Switch は CC Switch の独立配布版で、公式 CC Switch 3.15.0 を基線に再構築されています。",
+      "upstreamBase": "上流のベースライン",
+      "upstreamRepository": "上流リポジトリ",
+      "windowsDiagnosticsDisabled": "Windows 版では環境診断はデフォルトで無効です"
+    }
   },
   "apps": {
     "claude": "Claude",
@@ -719,7 +812,8 @@
     "gemini": "Gemini",
     "opencode": "OpenCode",
     "openclaw": "OpenClaw",
-    "hermes": "Hermes"
+    "hermes": "Hermes",
+    "pi": "pi"
   },
   "sessionManager": {
     "title": "セッション管理",
@@ -818,7 +912,7 @@
     "supplierNamePlaceholder": "例: Anthropic Official",
     "websiteUrl": "Web サイト URL",
     "websiteUrlPlaceholder": "https://example.com（任意）",
-    "apiEndpoint": "API エンドポイント",
+    "apiEndpoint": "base url",
     "apiEndpointPlaceholder": "https://your-api-endpoint.com",
     "codexApiEndpointPlaceholder": "https://your-api-endpoint.com/v1",
     "manageAndTest": "管理・テスト",
@@ -835,30 +929,30 @@
     "officialHint": "💡 公式プロバイダーはブラウザログインで、API Key は不要です",
     "getApiKey": "API Key を取得",
     "partnerPromotion": {
-      "packycode": "PackyCode は CC Switch の公式パートナーです。登録後チャージ時に \"cc-switch\" を入力すると 10% オフ",
-      "patewayai": "PatewayAI は CC Switch ユーザーに特別な特典を提供しています。このリンクから登録すると $3 のクレジットがもらえます。",
-      "claudeapi": "ClaudeAPI は CC Switch ユーザーに特別な特典を提供しています。このリンクから登録するとテストクレジットを受け取ることができます。",
+      "packycode": "PackyCode は K Switch の公式パートナーです。登録後チャージ時に \"cc-switch\" を入力すると 10% オフ",
+      "patewayai": "PatewayAI は K Switch ユーザーに特別な特典を提供しています。このリンクから登録すると $3 のクレジットがもらえます。",
+      "claudeapi": "ClaudeAPI は K Switch ユーザーに特別な特典を提供しています。このリンクから登録するとテストクレジットを受け取ることができます。",
       "claudecn": "ClaudeCN は登録企業が運営するエンタープライズグレードの AI ゲートウェイプラットフォームで、企業調達プロセスをサポートし、法人支払い、契約、コンプライアンス保証を提供します。",
-      "runapi": "RunAPI は CC Switch ユーザーに特別な特典を提供しています。このリンクから登録しカスタマーサポートにご連絡いただくと、¥14 の無料クレジットを受け取ることができます。",
+      "runapi": "RunAPI は K Switch ユーザーに特別な特典を提供しています。このリンクから登録しカスタマーサポートにご連絡いただくと、¥14 の無料クレジットを受け取ることができます。",
       "minimax_cn": "MiniMax Coding Plan 特別価格、Starter ¥9.9 から",
       "minimax_en": "MiniMax Coding Plan Black Friday、Starter が月額 $2（80% OFF）",
       "dmxapi": "Claude Code 専用モデル 66% OFF 実施中！",
-      "cubence": "Cubence は CC Switch の公式パートナーです。登録後チャージ時に \"CCSWITCH\" を入力すると、毎回 10% オフ",
-      "aigocode": "AIGoCode は CC Switch の公式パートナーです。このリンクから登録すると、初回チャージ時に 10% のボーナスクレジットがもらえます！",
-      "rightcode": "RightCode は CC Switch の公式パートナーです。このリンクから登録すると、毎回のチャージに 5% のボーナスクレジットがもらえます！",
-      "aicodemirror": "AICodeMirror は CC Switch の公式パートナーです。このリンクから登録すると20%オフ！",
-      "aicoding": "AI Coding は CC Switch ユーザー向けに特別割引を提供しています。初回チャージが 10% オフ！",
-      "crazyrouter": "CrazyRouter は CC Switch ユーザー向けに特別ボーナスを提供しています。初回チャージで 30% の追加クレジットがもらえます！",
-      "sssaicode": "SSAI Code は CC Switch ユーザー向けに特別ボーナスを提供しています。チャージごとに $10 の追加クレジットがもらえます！",
-      "siliconflow": "SiliconFlow は CC Switch の公式パートナーです",
-      "ucloud": "Compshare は CC Switch ユーザー向けに特別ボーナスを提供しています。このリンクから登録すると、5元のプラットフォーム体験クレジットがもらえます！",
-      "micu": "Micu は CC Switch の公式パートナーです",
+      "cubence": "Cubence は K Switch の公式パートナーです。登録後チャージ時に \"CCSWITCH\" を入力すると、毎回 10% オフ",
+      "aigocode": "AIGoCode は K Switch の公式パートナーです。このリンクから登録すると、初回チャージ時に 10% のボーナスクレジットがもらえます！",
+      "rightcode": "RightCode は K Switch の公式パートナーです。このリンクから登録すると、毎回のチャージに 5% のボーナスクレジットがもらえます！",
+      "aicodemirror": "AICodeMirror は K Switch の公式パートナーです。このリンクから登録すると20%オフ！",
+      "aicoding": "AI Coding は K Switch ユーザー向けに特別割引を提供しています。初回チャージが 10% オフ！",
+      "crazyrouter": "CrazyRouter は K Switch ユーザー向けに特別ボーナスを提供しています。初回チャージで 30% の追加クレジットがもらえます！",
+      "sssaicode": "SSAI Code は K Switch ユーザー向けに特別ボーナスを提供しています。チャージごとに $10 の追加クレジットがもらえます！",
+      "siliconflow": "SiliconFlow は K Switch の公式パートナーです",
+      "ucloud": "Compshare は K Switch ユーザー向けに特別ボーナスを提供しています。このリンクから登録すると、5元のプラットフォーム体験クレジットがもらえます！",
+      "micu": "Micu は K Switch の公式パートナーです",
       "ctok": "公式サイトで CTok コミュニティに参加し、プランを購読してください。",
-      "lionccapi": "LionCCAPIはCC Switchユーザーに特別特典を提供しています。登録後、WeChat HSQBJ088888888を追加し、「cc-switch」と伝えると$10分のクレジットがもらえます！",
-      "shengsuanyun": "胜算云はCC Switchユーザーに特別特典を提供しています。このリンクから登録すると、10元分の無料クレジットと初回チャージ10%ボーナスがもらえます！",
-      "lemondata": "Lemon Code は CC Switch ユーザー向けの特別オファーを提供しています。このリンクから登録すると 1 ドル分の無料クレジットがもらえます。",
-      "doubaoseed": "豆包大モデルは CC Switch ユーザーに専属特典を提供しています：このリンクから登録すると、豆包全テキストモデル50万トークンの推論クレジットおよびSeedance2.0の500万トークン無料クレジットがもらえます。",
-      "volcengine_agentplan": "火山方舟 Agent Plan は CC Switch ユーザーに専属特典を提供しています：このリンクから方舟AgentPlanを購読すると、新規のお客様は初月40元から利用できます。",
+      "lionccapi": "LionCCAPIはK Switchユーザーに特別特典を提供しています。登録後、WeChat HSQBJ088888888を追加し、「cc-switch」と伝えると$10分のクレジットがもらえます！",
+      "shengsuanyun": "胜算云はK Switchユーザーに特別特典を提供しています。このリンクから登録すると、10元分の無料クレジットと初回チャージ10%ボーナスがもらえます！",
+      "lemondata": "Lemon Code は K Switch ユーザー向けの特別オファーを提供しています。このリンクから登録すると 1 ドル分の無料クレジットがもらえます。",
+      "doubaoseed": "豆包大モデルは K Switch ユーザーに専属特典を提供しています：このリンクから登録すると、豆包全テキストモデル50万トークンの推論クレジットおよびSeedance2.0の500万トークン無料クレジットがもらえます。",
+      "volcengine_agentplan": "火山方舟 Agent Plan は K Switch ユーザーに専属特典を提供しています：このリンクから方舟AgentPlanを購読すると、新規のお客様は初月40元から利用できます。",
       "byteplus": "このリンクから登録すると、各モデルごとに50万トークンの無料推論クォータがもらえます。"
     },
     "presets": {
@@ -922,18 +1016,17 @@
     "haikuModelPlaceholder": "",
     "modelHelper": "任意: 既定で使いたい Claude モデルを指定。空欄ならシステム既定を使用します。",
     "modelMappingLabel": "モデルマッピング",
-    "modelMappingHint": "表示名は /model メニューだけに影響します。1M は Claude Code へのコンテキスト能力宣言です。",
+    "modelMappingHint": "表示名は /model メニューだけに影響します。 は Claude Code へのコンテキスト能力宣言です。",
     "modelRoleLabel": "モデル役割",
     "modelRoleSonnet": "Sonnet",
     "modelRoleOpus": "Opus",
     "modelRoleHaiku": "Haiku",
     "modelDisplayNameLabel": "表示名",
     "modelDisplayNamePlaceholder": "例: DeepSeek V4 Pro",
-    "requestModelLabel": "リクエストモデル",
-    "modelOneMHeader": "1M 対応を宣言",
+    "requestModelLabel": "実際のリクエスト",
+    "modelOneMHeader": "1M",
     "modelOneMLabel": "1M",
     "fallbackModelLabel": "既定フォールバックモデル",
-    "fallbackModelHint": "Claude Code のリクエストが Sonnet、Opus、Haiku のいずれにも明確に対応しない場合のみ使われます。通常は空欄で構いません。",
     "quickSetModels": "一括設定",
     "quickSetSuccess": "モデル名をすべての役割に適用しました",
     "advancedOptionsToggle": "高級オプション",
@@ -953,7 +1046,11 @@
     "fetchModelsAuthFailed": "API Key が無効か、権限がありません",
     "fetchModelsNotSupported": "このプロバイダーはモデル一覧の取得に対応していません",
     "fetchModelsEndpointNotFound": "利用可能なモデル一覧エンドポイントが見つかりません。Base URL を確認するか、プロバイダーが該当 API を公開しているかご確認ください",
-    "fetchModelsTimeout": "リクエストがタイムアウトしました。ネットワーク接続を確認してください"
+    "fetchModelsTimeout": "リクエストがタイムアウトしました。ネットワーク接続を確認してください",
+    "continueEditing": "編集を続ける",
+    "discardChanges": "変更を破棄",
+    "unsavedExitMessage": "フォームに未保存の変更があり、失われます。",
+    "unsavedExitTitle": "未保存の変更を破棄しますか？"
   },
   "copilot": {
     "authSection": "GitHub Copilot 認証",
@@ -987,7 +1084,8 @@
     "deploymentType": "GitHub デプロイメントタイプ",
     "deploymentGitHubCom": "GitHub.com",
     "deploymentEnterprise": "GitHub Enterprise Server",
-    "enterpriseDomainPlaceholder": "例: company.ghe.com"
+    "enterpriseDomainPlaceholder": "例: company.ghe.com",
+    "reloginRequired": "ログインが無効になりました。Copilot に再度サインインしてください。"
   },
   "codexOauth": {
     "authStatus": "認証状態",
@@ -1010,7 +1108,8 @@
     "retry": "再試行",
     "copyCode": "コードをコピー",
     "fastMode": "FAST モード",
-    "fastModeDescription": "低遅延のため service_tier=\"priority\" を送信します。既定ではオフ——オンにすると ChatGPT のクォータがより速く消費されます。"
+    "fastModeDescription": "低遅延のため service_tier=\"priority\" を送信します。既定ではオフ——オンにすると ChatGPT のクォータがより速く消費されます。",
+    "reloginRequired": "ログインが無効になりました。Codex に再度サインインしてください。"
   },
   "endpointTest": {
     "title": "API エンドポイント管理",
@@ -1075,12 +1174,15 @@
     "extractNoCommonConfig": "編集内容から抽出できる共通設定がありません",
     "extractFailed": "抽出に失敗しました: {{error}}",
     "saveFailed": "保存に失敗しました: {{error}}",
-    "modelNameHint": "使用するモデルを指定します。config.toml に自動更新されます",
-    "modelName": "モデル名",
-    "modelNamePlaceholder": "例: gpt-5-codex",
+    "modelName": "既定のフォールバックモデル",
     "contextWindow1M": "1M コンテキストウィンドウ",
     "autoCompactLimit": "自動圧縮しきい値",
-    "autoCompactLimitHint": "コンテキストトークン数がこのしきい値に達すると履歴を自動圧縮"
+    "autoCompactLimitHint": "コンテキストトークン数がこのしきい値に達すると履歴を自動圧縮",
+    "menuMappingsTitle": "モデルマッピング",
+    "menuMappingsHint": "各メニュー項目に実際に要求するモデルを指定します。未マップの項目は既定のフォールバックモデルを使用します。",
+    "addMenuMapping": "マッピングを追加",
+    "mappingDisplayName": "表示名",
+    "mappingActualModel": "実際のモデル"
   },
   "geminiConfig": {
     "envFile": "環境変数 (.env)",
@@ -1401,7 +1503,7 @@
       "deleteConfirm": "サーバー「{{id}}」を削除しますか？この操作は元に戻せません。",
       "noServers": "まだサーバーがありません",
       "enabledApps": "有効なアプリ",
-      "noImportFound": "インポートする MCP サーバーが見つかりませんでした。すべてのサーバーは CC Switch で管理されています。",
+      "noImportFound": "インポートする MCP サーバーが見つかりませんでした。すべてのサーバーは K Switch で管理されています。",
       "importSuccess": "{{count}} 個の MCP サーバーをインポートしました",
       "apps": {
         "claude": "Claude",
@@ -1513,32 +1615,31 @@
       "deleteMessage": "MCP サーバー「{{id}}」を削除してもよろしいですか？この操作は元に戻せません。"
     },
     "presets": {
-      "title": "MCP タイプを選択",
+      "context7": {
+        "name": "@upstash/context7-mcp",
+        "description": "最新のライブラリドキュメントとコード例を提供する Context7 ドキュメント検索ツール。キー設定で上限が拡張されます"
+      },
+      "docs": "ドキュメント",
       "enable": "有効化",
       "enabled": "有効",
-      "installed": "インストール済み",
-      "docs": "ドキュメント",
-      "requiresEnv": "環境変数が必要",
       "fetch": {
         "name": "mcp-server-fetch",
         "description": "汎用 HTTP リクエストツール。GET/POST などに対応し、API テストや Web データ取得に最適です"
       },
-      "time": {
-        "name": "@modelcontextprotocol/server-time",
-        "description": "現在時刻、タイムゾーン変換、日付計算を提供する時間クエリツール"
-      },
-      "memory": {
-        "name": "@modelcontextprotocol/server-memory",
-        "description": "エンティティ・関係・観測を扱うナレッジグラフ型メモリ。会話の重要情報を AI に記憶させます"
-      },
-      "sequential-thinking": {
+      "installed": "インストール済み",
+      "requiresEnv": "環境変数が必要",
+      "server-sequential-thinking": {
         "name": "@modelcontextprotocol/server-sequential-thinking",
         "description": "複雑な問題をステップに分解して深く考えるためのシーケンシャル思考ツール"
       },
-      "context7": {
-        "name": "@upstash/context7-mcp",
-        "description": "最新のライブラリドキュメントとコード例を提供する Context7 ドキュメント検索ツール。キー設定で上限が拡張されます"
-      }
+      "title": "MCP タイプを選択"
+    },
+    "smartImport": {
+      "detected": "{{count}} 個の MCP サーバーを検出しました",
+      "editSingleOnly": "編集モードでは一度に 1 つのサーバー設定のみ対応します",
+      "empty": "mcpServers にインポート可能なサーバー設定がありません",
+      "invalidSpec": "使用可能な command または url がありません",
+      "message": "貼り付けられた内容に複数のサーバーが含まれています。確認するとすべてインポートし、現在選択中のアプリで有効化します。名前が競合する場合は連番を付けます。"
     }
   },
   "prompts": {
@@ -1580,7 +1681,16 @@
     "confirm": {
       "deleteTitle": "削除の確認",
       "deleteMessage": "プロンプト「{{name}}」を削除してもよろしいですか？"
-    }
+    },
+    "diskReadFailed": "プロンプトファイルの読み込みに失敗しました：{{error}}",
+    "exitFailed": "離脱に失敗しました：{{error}}",
+    "discardChanges": "変更を破棄",
+    "diskEditorPlaceholder": "ディスク上のプロンプト内容をここで編集",
+    "save": "保存",
+    "saved": "保存しました",
+    "unsaved": "未保存の変更があります",
+    "unsavedExitMessage": "プロンプトに未保存の変更があり、失われます。",
+    "unsavedExitTitle": "未保存の変更を破棄しますか？"
   },
   "workspace": {
     "title": "ワークスペースファイル",
@@ -1643,7 +1753,6 @@
     "modelId": "モデル ID",
     "modelIdPlaceholder": "claude-3-sonnet",
     "modelName": "表示名",
-    "modelNamePlaceholder": "Claude 3 Sonnet",
     "contextWindow": "コンテキストウィンドウ",
     "maxTokens": "最大出力トークン数",
     "reasoning": "推論モード",
@@ -1753,9 +1862,7 @@
       "addModel": "モデルを追加",
       "noModels": "モデル未設定。このプロバイダーに切り替えてもデフォルトモデルは更新されません。",
       "modelId": "モデル ID",
-      "modelIdPlaceholder": "anthropic/claude-opus-4-7",
       "modelName": "表示名",
-      "modelNamePlaceholder": "Claude Opus 4.7",
       "contextLength": "コンテキスト長",
       "advancedOptions": "詳細オプション",
       "modelsHint": "切り替え時、最初のモデルが model.default に書き込まれます。",
@@ -1946,10 +2053,10 @@
     "noInstalledDescription": "リポジトリからスキルを発見してインストールするか、既存のスキルをインポートしてください",
     "discover": "スキルを発見",
     "import": "既存をインポート",
-    "importDescription": "CC Switch 統合管理にインポートするスキルを選択してください",
+    "importDescription": "K Switch 統合管理にインポートするスキルを選択してください",
     "importSuccess": "{{count}} 件のスキルをインポートしました",
     "importSelected": "選択をインポート ({{count}})",
-    "noUnmanagedFound": "インポートするスキルが見つかりませんでした。すべてのスキルは CC Switch で管理されています。",
+    "noUnmanagedFound": "インポートするスキルが見つかりませんでした。すべてのスキルは K Switch で管理されています。",
     "foundIn": "発見場所",
     "local": "ローカル",
     "uninstallConfirm": "「{{name}}」をアンインストールしますか？すべてのアプリからこのスキルが削除され、削除前にローカルバックアップが自動作成されます。",
@@ -1993,7 +2100,7 @@
   },
   "deeplink": {
     "confirmImport": "プロバイダーのインポートを確認",
-    "confirmImportDescription": "次の設定をディープリンクから CC Switch へインポートします",
+    "confirmImportDescription": "次の設定をディープリンクから K Switch へインポートします",
     "importPrompt": "プロンプトをインポート",
     "importPromptDescription": "このシステムプロンプトをインポートするか確認してください",
     "importMcp": "MCP サーバーをインポート",
@@ -2089,7 +2196,44 @@
     "success": "設定の移行が完了しました",
     "skillsSuccess": "スキルを {{count}} 件、自動的に統合管理へインポートしました",
     "skillsFailed": "スキルの自動インポートに失敗しました",
-    "skillsFailedDescription": "Skills 画面で「既存をインポート」をクリックして手動でインポートしてください（または再起動して再試行）。"
+    "skillsFailedDescription": "Skills 画面で「既存をインポート」をクリックして手動でインポートしてください（または再起動して再試行）。",
+    "official": {
+      "actionConfirmFresh": "新規開始を確認",
+      "actionFreshStart": "新規開始",
+      "actionMigrate": "移行",
+      "actionRestart": "アプリを再起動",
+      "actionRetry": "再試行",
+      "actionRetryProbe": "再検出",
+      "confirmFreshAction": "新規開始",
+      "confirmFreshDescription": "新規開始では公式 CC Switch のデータを一切取り込みません。既存の K Switch データはそのまま保持されます。",
+      "confirmFreshTitle": "新規開始しますか？",
+      "description": "このマシンに公式 CC Switch のデータがあります。プライベート設定を K Switch へ移行できます。",
+      "failureAction": "再試行",
+      "failureDescription": "移行が完了しませんでした：{{error}}",
+      "failureTitle": "移行に失敗しました",
+      "freshSuccessDescription": "新規開始として処理しました。既存の K Switch データは変更されていません。",
+      "freshSuccessTitle": "新規開始が完了しました",
+      "needsCredentialCount": "うち {{count}} 件のプロバイダーは認証情報の再入力が必要です",
+      "needsCredentialWarning": "一部のプロバイダー認証情報は移行できないため、再入力が必要です。",
+      "oauthAccountsImported": "OAuth アカウントを取り込みました：{{count}}",
+      "oauthIndependenceWarning": "K Switch と公式版の OAuth ログインは独立しているため、移行後に再ログインが必要な場合があります。",
+      "oauthReloginWarning": "以下のアカウントは再ログインが必要です：{{accounts}}",
+      "omittedFieldPaths": "移行されなかった項目：{{paths}}",
+      "privateStateOnly": "プライベートな設定とデータのみを移行します。Harness の実設定は引き続き共有されます。",
+      "providersImported": "プロバイダーを取り込みました：{{count}}",
+      "readOnlyNotice": "移行中は公式アプリ側で設定を変更しないでください。",
+      "restartDescription": "移行が完了しました。アプリを再起動すると反映されます。",
+      "selectionMismatch": "選択したソースが検出結果と一致しません。再検出してください。",
+      "skippedHint": "以下は移行できないため、そのまま保持されます：",
+      "skippedMcp": "MCP サーバー：{{count}}",
+      "skippedSkill": "Skills：{{count}}",
+      "sourceLabel": "移行元",
+      "successTitle": "移行が完了しました",
+      "title": "公式 CC Switch からの移行",
+      "universalProvidersImported": "汎用プロバイダーを取り込みました：{{count}}",
+      "unsupportedSource": "このソースはまだ移行に対応していません。",
+      "working": "移行中…"
+    }
   },
   "agents": {
     "title": "エージェント"
@@ -2626,5 +2770,131 @@
     "expiredHint": "{{tool}}コマンドを実行してログインを更新してください",
     "queryFailed": "クエリに失敗しました",
     "refresh": "更新"
+  },
+  "pi": {
+    "loadFailed": "pi のプロバイダー設定を読み込めません。ファイルを確認して再試行してください。",
+    "saveFailed": "保存できませんでした。未保存の入力は保持されています。",
+    "dragHandle": "ドラッグで並べ替え",
+    "builtinInheritanceBadge": "内蔵設定を継承",
+    "modelsCount": "{{count}} 件のモデル",
+    "noBaseUrl": "base url 未設定",
+    "providerSaved": "プロバイダーを保存しました",
+    "providerDeleted": "プロバイダーを削除しました",
+    "missingFileHint": "設定ファイルが見つかりません：{{path}}",
+    "brokenTitle": "設定ファイルの解析に失敗しました",
+    "brokenLocation": "{{line}} 行 {{column}} 列",
+    "enterRepairMode": "修復モードに入る",
+    "saveRepair": "修復を保存",
+    "deleteTitle": "プロバイダーを削除",
+    "deleteConfirm": "プロバイダー {{key}} を削除しますか？pi 設定からこのエントリを取り除きます。",
+    "emptyProvidersHint": "プロバイダーがまだありません。先に {{path}} を設定するか、右上の追加ボタンを使ってください。",
+    "form": {
+      "addHeader": "追加",
+      "addTitle": "pi プロバイダーを追加",
+      "editTitle": "pi プロバイダーを編集",
+      "key": "プロバイダー名",
+      "keyRequired": "キーを入力してください",
+      "keyExists": "このキーは既に存在します",
+      "baseUrl": "base url",
+      "apiKey": "API Key",
+      "apiKeyPlaceholder": "sk-...",
+      "api": "API タイプ",
+      "compat": "互換性",
+      "compatAuto": "自動",
+      "compatSupported": "対応",
+      "compatUnsupported": "非対応",
+      "compatPreserved": "ディスクの値を保持",
+      "compatHints": {
+        "supportsDeveloperRole": "OpenAI 互換 API：指示に developer ロールを使用できるかを指定します。非対応では system を使用し、自動では pi が判断します。モデル側の設定で上書きできます。",
+        "supportsUsageInStreaming": "Chat Completions：stream_options.include_usage を要求します。非対応では省略し、使用量を取得できない場合がありますが、サーバーからの使用量返却を禁止するものではありません。",
+        "supportsReasoningEffort": "Chat Completions：reasoning_effort などの推論強度パラメーターを送信します。非対応では強度設定に影響する場合がありますが、すべての API 共通の思考スイッチではありません。",
+        "supportsStore": "Chat Completions：対応では store:false を送信し、非対応では store を省略します。サーバーがデータを保存しないことを保証するものではありません。",
+        "supportsFinishReason": "Chat Completions：ストリームに finish_reason を要求します。非対応では pi が終了理由を推定するため、途中切断を見逃す可能性があります。自動では通常この検査を維持します。",
+        "maxTokensField": "Chat Completions：出力 token 上限のフィールド名です。一部の中継では max_tokens が必要ですが、すべてのモデルが対応するわけではありません。自動では pi が判断します。"
+      },
+      "authHeader": "Auth Header を使う",
+      "headers": "リクエストヘッダー",
+      "extraJson": "追加 JSON",
+      "extraMustBeObject": "追加設定は JSON オブジェクトである必要があります"
+    },
+    "prompt": {
+      "missing": "ファイルが存在しません",
+      "createHint": "{{name}} は初回保存時に作成されます"
+    },
+    "model": {
+      "add": "モデルを追加",
+      "addIdLabel": "新規モデル ID",
+      "alreadyExists": "このモデルは既に存在します",
+      "collapse": "折りたたむ",
+      "contextWindow": "コンテキストウィンドウ",
+      "defaultsSection": "デフォルト設定",
+      "delete": "モデルを削除",
+      "deleteConfirmText": "モデル {{id}} を削除しますか？",
+      "expand": "展開",
+      "extraJson": "追加 JSON",
+      "fetch": "モデル一覧を取得",
+      "fetchEmpty": "モデルが取得できませんでした",
+      "fetchFailed": "モデル一覧の取得に失敗しました",
+      "fetchUnsupported": "この API タイプはモデル一覧の取得に対応していません",
+      "fetching": "取得中...",
+      "id": "モデル ID",
+      "idRequired": "モデル ID を入力してください",
+      "imageInput": "画像入力に対応",
+      "maxTokens": "最大出力",
+      "name": "表示名",
+      "piDefault": "pi デフォルト",
+      "reasoning": "拡張思考に対応",
+      "resetDefaults": "デフォルトに戻す",
+      "section": "モデル設定",
+      "thinkingLevels": "思考レベル",
+      "thinkingLevelsHint": "思考レベルがない場合は空欄にしてください",
+      "displayName": "表示名",
+      "displayNameFallback": "空欄ならモデル名に従う"
+    },
+    "test": {
+      "literalNote": "このモデルは実リクエストを行わずリテラルとして書き込まれました",
+      "run": "このモデルをテスト",
+      "success": "{{model}} テスト成功 · {{ms}}ms"
+    },
+    "headerTemplates": {
+      "apply": "ワンクリック入力",
+      "name": "ヘッダー名",
+      "value": "値",
+      "replaceTitle": "すべてのヘッダーを置換",
+      "replaceMessage": "現在のすべてのヘッダーを置き換えます。反映するにはプロバイダーを保存してください。",
+      "errors": {
+        "nameEmpty": "テンプレート名を入力してください",
+        "nameDuplicate": "テンプレート名が他のテンプレートと重複しています（大文字小文字を区別しません）",
+        "headerNameInvalid": "{{row}} 行目が有効な Key: Value でないか、ヘッダー名が不正です",
+        "headerValueInvalid": "{{row}} 行目の値に不正な制御文字・コマンド・動的プレースホルダーが含まれています",
+        "headerDuplicate": "{{row}} 行目のヘッダー名が重複しています（大文字小文字を区別しません）",
+        "headerForbidden": "{{row}} 行目は認証または接続制御ヘッダーのためテンプレートに含められません",
+        "generic": "テンプレートの保存に失敗しました。名前とヘッダー内容を確認してください"
+      },
+      "manage": "テンプレート管理",
+      "manageTitle": "カスタムテンプレート",
+      "manageHint": "テンプレートは K Switch のデータディレクトリに保存され、pi プロバイダー間で再利用できます。適用は現在の下書きへのコピーのみで、保存時にプロバイダーへ書き込まれます。",
+      "new": "新規テンプレート",
+      "copy": "複製",
+      "empty": "カスタムテンプレートはまだありません",
+      "saveAsCurrent": "現在のヘッダーをテンプレートとして保存",
+      "nameLabel": "テンプレート名",
+      "paste": "ヘッダーを貼り付け",
+      "pastePlaceholder": "Key: Value（1 行 1 件、# はコメント）",
+      "pasteApply": "解析して追加",
+      "broken": "テンプレートファイルを読み取れないため保存を停止しています：{{reason}}",
+      "itemCount": "{{count}} 件",
+      "deleteTitle": "テンプレートを削除",
+      "deleteMessage": "カスタムテンプレート「{{name}}」を削除します。プロバイダーに適用済みのヘッダーは変更されません。"
+    }
+  },
+  "layeredConfig": {
+    "commonSection": "共通設定",
+    "effectiveSection": "有効設定",
+    "exitDirtyDiscard": "変更を破棄",
+    "exitDirtyKeep": "編集を続ける",
+    "exitDirtyTitle": "未保存の変更を破棄しますか？",
+    "routingSection": "プロバイダー設定",
+    "routingSubpage": "プロバイダー設定"
   }
 }

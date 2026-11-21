@@ -83,6 +83,8 @@ const renderCopilotForm = (overrides: Partial<ClaudeFormFieldsProps> = {}) => {
     defaultSonnetModelName: "Claude Sonnet",
     defaultOpusModel: "",
     defaultOpusModelName: "",
+    defaultFableModel: "",
+    defaultFableModelName: "",
     onModelChange: vi.fn(),
     speedTestEndpoints: [],
     apiFormat: "anthropic",
@@ -164,5 +166,37 @@ describe("ClaudeFormFields", () => {
         "chatgpt-1",
       );
     });
+  });
+
+  it("按 Fable、Opus、Sonnet、Haiku 的顺序显示模型角色", () => {
+    renderCopilotForm();
+
+    const roles = ["Fable", "Opus", "Sonnet", "Haiku"].map((label) =>
+      screen.getByText(label),
+    );
+
+    for (let index = 0; index < roles.length - 1; index += 1) {
+      expect(
+        roles[index].compareDocumentPosition(roles[index + 1]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it("「1M」表头居中，且表头网格与行网格列起点一致", () => {
+    const { container } = renderCopilotForm();
+
+    const grids = Array.from(container.querySelectorAll("div")).filter((node) =>
+      node.className.includes("grid-cols-[56px_1fr_1fr_64px]"),
+    );
+    const headerGrid = grids.find((node) => node.className.includes("hidden"));
+
+    expect(headerGrid).toBeDefined();
+    // 表头自带 px-1 会让所有列相对行内容右偏 4px
+    expect(headerGrid?.className).not.toContain("px-1");
+
+    const oneMHeader = headerGrid?.lastElementChild;
+    expect(oneMHeader).not.toBeNull();
+    expect(oneMHeader?.className).toContain("text-center");
   });
 });

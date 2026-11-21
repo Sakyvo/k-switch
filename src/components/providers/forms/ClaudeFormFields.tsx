@@ -122,6 +122,8 @@ interface ClaudeFormFieldsProps {
   defaultSonnetModelName: string;
   defaultOpusModel: string;
   defaultOpusModelName: string;
+  defaultFableModel: string;
+  defaultFableModelName: string;
   onModelChange: (field: ClaudeModelEnvField, value: string) => void;
 
   // Speed Test Endpoints
@@ -182,6 +184,8 @@ export function ClaudeFormFields({
   defaultSonnetModelName,
   defaultOpusModel,
   defaultOpusModelName,
+  defaultFableModel,
+  defaultFableModelName,
   onModelChange,
   speedTestEndpoints,
   apiFormat,
@@ -197,6 +201,7 @@ export function ClaudeFormFields({
     defaultHaikuModel ||
     defaultSonnetModel ||
     defaultOpusModel ||
+    defaultFableModel ||
     apiFormat !== "anthropic" ||
     apiKeyField !== "ANTHROPIC_AUTH_TOKEN"
   );
@@ -487,7 +492,7 @@ export function ClaudeFormFields({
   };
 
   type ModelRoleRow = {
-    role: "sonnet" | "opus" | "haiku";
+    role: "fable" | "opus" | "sonnet" | "haiku";
     label: string;
     model: string;
     displayName: string;
@@ -499,13 +504,13 @@ export function ClaudeFormFields({
 
   const modelRoleRows: ModelRoleRow[] = [
     {
-      role: "sonnet",
-      label: t("providerForm.modelRoleSonnet", { defaultValue: "Sonnet" }),
-      model: defaultSonnetModel,
-      displayName: defaultSonnetModelName,
-      modelField: "ANTHROPIC_DEFAULT_SONNET_MODEL",
-      displayNameField: "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME",
-      inputId: "claudeDefaultSonnetModel",
+      role: "fable",
+      label: t("providerForm.modelRoleFable", { defaultValue: "Fable" }),
+      model: defaultFableModel,
+      displayName: defaultFableModelName,
+      modelField: "ANTHROPIC_DEFAULT_FABLE_MODEL",
+      displayNameField: "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME",
+      inputId: "claudeDefaultFableModel",
       supportsOneM: true,
     },
     {
@@ -516,6 +521,16 @@ export function ClaudeFormFields({
       modelField: "ANTHROPIC_DEFAULT_OPUS_MODEL",
       displayNameField: "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME",
       inputId: "claudeDefaultOpusModel",
+      supportsOneM: true,
+    },
+    {
+      role: "sonnet",
+      label: t("providerForm.modelRoleSonnet", { defaultValue: "Sonnet" }),
+      model: defaultSonnetModel,
+      displayName: defaultSonnetModelName,
+      modelField: "ANTHROPIC_DEFAULT_SONNET_MODEL",
+      displayNameField: "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME",
+      inputId: "claudeDefaultSonnetModel",
       supportsOneM: true,
     },
     {
@@ -550,392 +565,397 @@ export function ClaudeFormFields({
   };
 
   return (
-    <>
-      {/* GitHub Copilot OAuth 认证 */}
-      {isCopilotPreset && (
-        <CopilotAuthSection
-          selectedAccountId={selectedGitHubAccountId}
-          onAccountSelect={onGitHubAccountSelect}
-        />
-      )}
+    <div className="grid grid-cols-1 gap-6 min-[1000px]:grid-cols-2 min-[1000px]:items-start">
+      <div className="min-w-0 space-y-4">
+        {/* GitHub Copilot OAuth 认证 */}
+        {isCopilotPreset && (
+          <CopilotAuthSection
+            selectedAccountId={selectedGitHubAccountId}
+            onAccountSelect={onGitHubAccountSelect}
+          />
+        )}
 
-      {/* Codex OAuth 认证 (ChatGPT Plus/Pro) */}
-      {isCodexOauthPreset && (
-        <CodexOAuthSection
-          selectedAccountId={selectedCodexAccountId}
-          onAccountSelect={onCodexAccountSelect}
-          fastModeEnabled={codexFastMode}
-          onFastModeChange={onCodexFastModeChange}
-        />
-      )}
+        {/* Codex OAuth 认证 (ChatGPT Plus/Pro) */}
+        {isCodexOauthPreset && (
+          <CodexOAuthSection
+            selectedAccountId={selectedCodexAccountId}
+            onAccountSelect={onCodexAccountSelect}
+            fastModeEnabled={codexFastMode}
+            onFastModeChange={onCodexFastModeChange}
+          />
+        )}
 
-      {/* API Key 输入框（非 OAuth 预设时显示） */}
-      {shouldShowApiKey && !usesOAuth && (
-        <ApiKeySection
-          value={apiKey}
-          onChange={onApiKeyChange}
-          category={category}
-          shouldShowLink={shouldShowApiKeyLink}
-          websiteUrl={websiteUrl}
-          isPartner={isPartner}
-          partnerPromotionKey={partnerPromotionKey}
-        />
-      )}
-
-      {/* 模板变量输入 */}
-      {templateValueEntries.length > 0 && (
-        <div className="space-y-3">
-          <FormLabel>
-            {t("providerForm.parameterConfig", {
-              name: templatePresetName,
-              defaultValue: `${templatePresetName} 参数配置`,
-            })}
-          </FormLabel>
-          <div className="space-y-4">
-            {templateValueEntries.map(([key, config]) => (
-              <div key={key} className="space-y-2">
-                <FormLabel htmlFor={`template-${key}`}>
-                  {config.label}
-                </FormLabel>
-                <Input
-                  id={`template-${key}`}
-                  type="text"
-                  required
-                  value={
-                    templateValues[key]?.editorValue ??
-                    config.editorValue ??
-                    config.defaultValue ??
-                    ""
-                  }
-                  onChange={(e) => onTemplateValueChange(key, e.target.value)}
-                  placeholder={config.placeholder || config.label}
-                  autoComplete="off"
-                />
-              </div>
-            ))}
+        {/* 模板变量输入 */}
+        {templateValueEntries.length > 0 && (
+          <div className="space-y-3">
+            <FormLabel>
+              {t("providerForm.parameterConfig", {
+                name: templatePresetName,
+                defaultValue: `${templatePresetName} 参数配置`,
+              })}
+            </FormLabel>
+            <div className="space-y-4">
+              {templateValueEntries.map(([key, config]) => (
+                <div key={key} className="space-y-2">
+                  <FormLabel htmlFor={`template-${key}`}>
+                    {config.label}
+                  </FormLabel>
+                  <Input
+                    id={`template-${key}`}
+                    type="text"
+                    required
+                    value={
+                      templateValues[key]?.editorValue ??
+                      config.editorValue ??
+                      config.defaultValue ??
+                      ""
+                    }
+                    onChange={(e) => onTemplateValueChange(key, e.target.value)}
+                    placeholder={config.placeholder || config.label}
+                    autoComplete="off"
+                  />
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Base URL 输入框 */}
-      {shouldShowSpeedTest && (
-        <EndpointField
-          id="baseUrl"
-          label={t("providerForm.apiEndpoint")}
-          value={baseUrl}
-          onChange={onBaseUrlChange}
-          placeholder={t("providerForm.apiEndpointPlaceholder")}
-          hint={
-            apiFormat === "openai_responses"
-              ? t("providerForm.apiHintResponses")
-              : apiFormat === "openai_chat"
-                ? t("providerForm.apiHintOAI")
-                : apiFormat === "gemini_native"
-                  ? t("providerForm.apiHintGeminiNative")
-                  : t("providerForm.apiHint")
-          }
-          fullUrlHint={
-            apiFormat === "gemini_native"
-              ? t("providerForm.fullUrlHintGeminiNative")
-              : undefined
-          }
-          showManageButton={showEndpointTools}
-          onManageClick={
-            showEndpointTools ? () => onEndpointModalToggle(true) : undefined
-          }
-          showFullUrlToggle={showEndpointTools}
-          isFullUrl={isFullUrl}
-          onFullUrlChange={onFullUrlChange}
-        />
-      )}
+        {/* Base URL 输入框(每 076:排在 API Key 之前) */}
+        {shouldShowSpeedTest && (
+          <EndpointField
+            id="baseUrl"
+            label={t("providerForm.apiEndpoint")}
+            value={baseUrl}
+            onChange={onBaseUrlChange}
+            placeholder={t("providerForm.apiEndpointPlaceholder")}
+            inlineHint={false}
+            hintInTooltip
+            hint={
+              apiFormat === "openai_responses"
+                ? t("providerForm.apiHintResponses")
+                : apiFormat === "openai_chat"
+                  ? t("providerForm.apiHintOAI")
+                  : apiFormat === "gemini_native"
+                    ? t("providerForm.apiHintGeminiNative")
+                    : t("providerForm.apiHint")
+            }
+            fullUrlHint={
+              apiFormat === "gemini_native"
+                ? t("providerForm.fullUrlHintGeminiNative")
+                : t("providerForm.fullUrlHint", {
+                    defaultValue:
+                      "💡 请填写完整请求 URL，并且必须开启代理后使用；代理将直接使用此 URL，不拼接路径",
+                  })
+            }
+            showManageButton={showEndpointTools}
+            onManageClick={
+              showEndpointTools ? () => onEndpointModalToggle(true) : undefined
+            }
+            showFullUrlToggle={showEndpointTools}
+            isFullUrl={isFullUrl}
+            onFullUrlChange={onFullUrlChange}
+          />
+        )}
 
-      {/* 端点测速弹窗 */}
-      {shouldShowSpeedTest && showEndpointTools && isEndpointModalOpen && (
-        <EndpointSpeedTest
-          appId="claude"
-          providerId={providerId}
-          value={baseUrl}
-          onChange={onBaseUrlChange}
-          initialEndpoints={speedTestEndpoints}
-          visible={isEndpointModalOpen}
-          onClose={() => onEndpointModalToggle(false)}
-          autoSelect={autoSelect}
-          onAutoSelectChange={onAutoSelectChange}
-          onCustomEndpointsChange={onCustomEndpointsChange}
-        />
-      )}
+        {/* API Key 输入框(非 OAuth 预设时显示) */}
+        {shouldShowApiKey && !usesOAuth && (
+          <ApiKeySection
+            value={apiKey}
+            onChange={onApiKeyChange}
+            category={category}
+            shouldShowLink={shouldShowApiKeyLink}
+            websiteUrl={websiteUrl}
+            isPartner={isPartner}
+            partnerPromotionKey={partnerPromotionKey}
+          />
+        )}
 
-      {/* 高级选项（API 格式 + 认证字段 + 模型映射） */}
-      {shouldShowModelSelector && (
-        <Collapsible open={advancedExpanded} onOpenChange={setAdvancedExpanded}>
-          <CollapsibleTrigger asChild>
-            <Button
-              type="button"
-              variant={null}
-              size="sm"
-              className="h-8 gap-1.5 px-0 text-sm font-medium text-foreground hover:opacity-70"
-            >
-              {advancedExpanded ? (
-                <ChevronDown className="h-4 w-4" />
-              ) : (
-                <ChevronRight className="h-4 w-4" />
+        {/* 端点测速弹窗 */}
+        {shouldShowSpeedTest && showEndpointTools && isEndpointModalOpen && (
+          <EndpointSpeedTest
+            appId="claude"
+            providerId={providerId}
+            value={baseUrl}
+            onChange={onBaseUrlChange}
+            initialEndpoints={speedTestEndpoints}
+            visible={isEndpointModalOpen}
+            onClose={() => onEndpointModalToggle(false)}
+            autoSelect={autoSelect}
+            onAutoSelectChange={onAutoSelectChange}
+            onCustomEndpointsChange={onCustomEndpointsChange}
+          />
+        )}
+
+        {/* 高级选项（仅 API 格式 + 认证字段；147） */}
+        {shouldShowModelSelector && (
+          <Collapsible
+            open={advancedExpanded}
+            onOpenChange={setAdvancedExpanded}
+          >
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant={null}
+                size="sm"
+                className="h-8 gap-1.5 px-0 text-sm font-medium text-foreground hover:opacity-70"
+              >
+                {advancedExpanded ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronRight className="h-4 w-4" />
+                )}
+                {t("providerForm.advancedOptionsToggle")}
+              </Button>
+            </CollapsibleTrigger>
+            {!advancedExpanded && (
+              <p className="text-xs text-muted-foreground mt-1 ml-1">
+                {t("providerForm.advancedOptionsHint")}
+              </p>
+            )}
+            <CollapsibleContent className="space-y-4 pt-2">
+              {/* API 格式选择（仅非云供应商显示） */}
+              {category !== "cloud_provider" && (
+                <div className="space-y-2">
+                  <FormLabel htmlFor="apiFormat">
+                    {t("providerForm.apiFormat", { defaultValue: "API 格式" })}
+                  </FormLabel>
+                  <Select value={apiFormat} onValueChange={onApiFormatChange}>
+                    <SelectTrigger id="apiFormat" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="anthropic">
+                        {t("providerForm.apiFormatAnthropic", {
+                          defaultValue: "Anthropic Messages (原生)",
+                        })}
+                      </SelectItem>
+                      <SelectItem value="openai_chat">
+                        {t("providerForm.apiFormatOpenAIChat", {
+                          defaultValue: "OpenAI Chat Completions (需转换)",
+                        })}
+                      </SelectItem>
+                      <SelectItem value="openai_responses">
+                        {t("providerForm.apiFormatOpenAIResponses", {
+                          defaultValue: "OpenAI Responses API (需转换)",
+                        })}
+                      </SelectItem>
+                      <SelectItem value="gemini_native">
+                        {t("providerForm.apiFormatGeminiNative", {
+                          defaultValue:
+                            "Gemini Native generateContent (需转换)",
+                        })}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {t("providerForm.apiFormatHint", {
+                      defaultValue: "选择供应商 API 的输入格式",
+                    })}
+                  </p>
+                </div>
               )}
-              {t("providerForm.advancedOptionsToggle")}
-            </Button>
-          </CollapsibleTrigger>
-          {!advancedExpanded && (
-            <p className="text-xs text-muted-foreground mt-1 ml-1">
-              {t("providerForm.advancedOptionsHint")}
-            </p>
-          )}
-          <CollapsibleContent className="space-y-4 pt-2">
-            {/* API 格式选择（仅非云服务商显示） */}
-            {category !== "cloud_provider" && (
+
+              {/* 认证字段选择器 */}
               <div className="space-y-2">
-                <FormLabel htmlFor="apiFormat">
-                  {t("providerForm.apiFormat", { defaultValue: "API 格式" })}
+                <FormLabel>
+                  {t("providerForm.authField", { defaultValue: "认证字段" })}
                 </FormLabel>
-                <Select value={apiFormat} onValueChange={onApiFormatChange}>
-                  <SelectTrigger id="apiFormat" className="w-full">
+                <Select
+                  value={apiKeyField}
+                  onValueChange={(v) =>
+                    onApiKeyFieldChange(v as ClaudeApiKeyField)
+                  }
+                >
+                  <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="anthropic">
-                      {t("providerForm.apiFormatAnthropic", {
-                        defaultValue: "Anthropic Messages (原生)",
+                    <SelectItem value="ANTHROPIC_AUTH_TOKEN">
+                      {t("providerForm.authFieldAuthToken", {
+                        defaultValue: "ANTHROPIC_AUTH_TOKEN（默认）",
                       })}
                     </SelectItem>
-                    <SelectItem value="openai_chat">
-                      {t("providerForm.apiFormatOpenAIChat", {
-                        defaultValue: "OpenAI Chat Completions (需转换)",
-                      })}
-                    </SelectItem>
-                    <SelectItem value="openai_responses">
-                      {t("providerForm.apiFormatOpenAIResponses", {
-                        defaultValue: "OpenAI Responses API (需转换)",
-                      })}
-                    </SelectItem>
-                    <SelectItem value="gemini_native">
-                      {t("providerForm.apiFormatGeminiNative", {
-                        defaultValue: "Gemini Native generateContent (需转换)",
+                    <SelectItem value="ANTHROPIC_API_KEY">
+                      {t("providerForm.authFieldApiKey", {
+                        defaultValue: "ANTHROPIC_API_KEY",
                       })}
                     </SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground">
-                  {t("providerForm.apiFormatHint", {
-                    defaultValue: "选择供应商 API 的输入格式",
+                  {t("providerForm.authFieldHint", {
+                    defaultValue: "选择写入配置的认证环境变量名",
                   })}
                 </p>
               </div>
-            )}
-
-            {/* 认证字段选择器 */}
-            <div className="space-y-2">
-              <FormLabel>
-                {t("providerForm.authField", { defaultValue: "认证字段" })}
-              </FormLabel>
-              <Select
-                value={apiKeyField}
-                onValueChange={(v) =>
-                  onApiKeyFieldChange(v as ClaudeApiKeyField)
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ANTHROPIC_AUTH_TOKEN">
-                    {t("providerForm.authFieldAuthToken", {
-                      defaultValue: "ANTHROPIC_AUTH_TOKEN（默认）",
-                    })}
-                  </SelectItem>
-                  <SelectItem value="ANTHROPIC_API_KEY">
-                    {t("providerForm.authFieldApiKey", {
-                      defaultValue: "ANTHROPIC_API_KEY",
-                    })}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                {t("providerForm.authFieldHint", {
-                  defaultValue: "选择写入配置的认证环境变量名",
-                })}
-              </p>
-            </div>
-
-            {/* 模型映射 */}
-            <div className="space-y-1 pt-2 border-t">
-              <div className="flex items-center justify-between">
-                <FormLabel>{t("providerForm.modelMappingLabel")}</FormLabel>
-                <div className="flex gap-2">
-                  {/* 一键设置按钮 */}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      const value =
-                        claudeModel ||
-                        defaultSonnetModel ||
-                        defaultOpusModel ||
-                        defaultHaikuModel;
-                      if (value) {
-                        for (const row of modelRoleRows) {
-                          const roleValue = row.supportsOneM
-                            ? value
-                            : stripClaudeOneMMarker(value);
-                          onModelChange(row.modelField, roleValue);
-                          onModelChange(
-                            row.displayNameField,
-                            stripClaudeOneMMarker(roleValue),
-                          );
-                        }
-                        toast.success(
-                          t("providerForm.quickSetSuccess", {
-                            defaultValue: "已将模型名称应用到所有角色",
-                          }),
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+      </div>
+      {shouldShowModelSelector && (
+        <div className="min-w-0 space-y-4">
+          {/* 模型映射 */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <FormLabel>{t("providerForm.modelMappingLabel")}</FormLabel>
+              <div className="flex gap-2">
+                {/* 一键设置按钮 */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const value =
+                      claudeModel ||
+                      defaultFableModel ||
+                      defaultSonnetModel ||
+                      defaultOpusModel ||
+                      defaultHaikuModel;
+                    if (value) {
+                      for (const row of modelRoleRows) {
+                        const roleValue = row.supportsOneM
+                          ? value
+                          : stripClaudeOneMMarker(value);
+                        onModelChange(row.modelField, roleValue);
+                        onModelChange(
+                          row.displayNameField,
+                          stripClaudeOneMMarker(roleValue),
                         );
                       }
-                    }}
-                    disabled={
-                      !claudeModel &&
-                      !defaultHaikuModel &&
-                      !defaultSonnetModel &&
-                      !defaultOpusModel
+                      toast.success(
+                        t("providerForm.quickSetSuccess", {
+                          defaultValue: "已将模型名称应用到所有角色",
+                        }),
+                      );
                     }
-                    className="h-7 gap-1"
-                  >
-                    <Wand2 className="h-3.5 w-3.5" />
-                    {t("providerForm.quickSetModels", {
-                      defaultValue: "一键设置",
-                    })}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleModelFetchClick}
-                    disabled={modelFetchLoading}
-                    className="h-7 gap-1"
-                  >
-                    {modelFetchLoading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    {t("providerForm.fetchModels")}
-                  </Button>
-                </div>
+                  }}
+                  disabled={
+                    !claudeModel &&
+                    !defaultHaikuModel &&
+                    !defaultSonnetModel &&
+                    !defaultOpusModel &&
+                    !defaultFableModel
+                  }
+                  className="h-7 gap-1"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  {t("providerForm.quickSetModels", {
+                    defaultValue: "一键设置",
+                  })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleModelFetchClick}
+                  disabled={modelFetchLoading}
+                  className="h-7 gap-1"
+                >
+                  {modelFetchLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {t("providerForm.fetchModels")}
+                </Button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {t("providerForm.modelMappingHint")}
-              </p>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("providerForm.modelMappingHint")}
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <div className="hidden grid-cols-[56px_1fr_1fr_64px] gap-2 text-xs font-medium text-muted-foreground md:grid">
+              <span>
+                {t("providerForm.modelRoleLabel", {
+                  defaultValue: "模型角色",
+                })}
+              </span>
+              <span>
+                {t("providerForm.modelDisplayNameLabel", {
+                  defaultValue: "显示名称",
+                })}
+              </span>
+              <span>
+                {t("providerForm.requestModelLabel", {
+                  defaultValue: "实际请求模型",
+                })}
+              </span>
+              <span className="text-center">
+                {t("providerForm.modelOneMHeader", {
+                  defaultValue: "声明支持 1M",
+                })}
+              </span>
             </div>
 
-            <div className="space-y-3">
-              <div className="hidden grid-cols-[120px_1fr_minmax(0,1fr)_104px] gap-2 px-1 text-xs font-medium text-muted-foreground md:grid">
-                <span>
-                  {t("providerForm.modelRoleLabel", {
-                    defaultValue: "模型角色",
-                  })}
-                </span>
-                <span>
-                  {t("providerForm.modelDisplayNameLabel", {
-                    defaultValue: "显示名称",
-                  })}
-                </span>
-                <span>
-                  {t("providerForm.requestModelLabel", {
-                    defaultValue: "实际请求模型",
-                  })}
-                </span>
-                <span>
-                  {t("providerForm.modelOneMHeader", {
-                    defaultValue: "声明支持 1M",
-                  })}
-                </span>
-              </div>
+            {modelRoleRows.map((row) => {
+              const modelBase = stripClaudeOneMMarker(row.model);
+              const usesOneM =
+                row.supportsOneM && hasClaudeOneMMarker(row.model);
 
-              {modelRoleRows.map((row) => {
-                const modelBase = stripClaudeOneMMarker(row.model);
-                const usesOneM =
-                  row.supportsOneM && hasClaudeOneMMarker(row.model);
-
-                return (
-                  <div
-                    key={row.role}
-                    className="grid grid-cols-1 gap-2 md:grid-cols-[120px_1fr_minmax(0,1fr)_104px]"
-                  >
-                    <div className="flex h-9 items-center rounded-md border border-input bg-muted px-3 text-sm font-medium text-muted-foreground">
-                      {row.label}
-                    </div>
-                    <Input
-                      value={row.displayName}
-                      onChange={(event) =>
-                        onModelChange(row.displayNameField, event.target.value)
-                      }
-                      placeholder={
-                        modelBase ||
-                        t("providerForm.modelDisplayNamePlaceholder", {
-                          defaultValue: "例如 DeepSeek V4 Pro",
-                        })
-                      }
-                      autoComplete="off"
-                    />
-                    {renderModelInput(
-                      row.inputId,
-                      modelBase,
-                      row.modelField,
-                      t("providerForm.modelPlaceholder", { defaultValue: "" }),
-                      (value) =>
-                        handleRoleModelChange(
-                          row,
-                          row.supportsOneM
-                            ? setClaudeOneMMarker(value, usesOneM)
-                            : stripClaudeOneMMarker(value),
-                        ),
-                    )}
-                    {row.supportsOneM && (
-                      <label className="flex h-9 items-center gap-2 text-sm text-muted-foreground">
-                        <Checkbox
-                          checked={usesOneM}
-                          onCheckedChange={(checked) =>
-                            handleRoleOneMChange(row, checked === true)
-                          }
-                        />
-                        {t("providerForm.modelOneMLabel", {
-                          defaultValue: "1M",
-                        })}
-                      </label>
-                    )}
+              return (
+                <div
+                  key={row.role}
+                  className="grid grid-cols-1 gap-2 md:grid-cols-[56px_1fr_1fr_64px]"
+                >
+                  <div className="flex h-9 items-center justify-center rounded-md border border-input bg-muted px-2 text-center text-sm font-medium text-muted-foreground">
+                    {row.label}
                   </div>
-                );
-              })}
-            </div>
+                  <Input
+                    value={row.displayName}
+                    onChange={(event) =>
+                      onModelChange(row.displayNameField, event.target.value)
+                    }
+                    placeholder={modelBase || undefined}
+                    autoComplete="off"
+                  />
+                  {renderModelInput(
+                    row.inputId,
+                    modelBase,
+                    row.modelField,
+                    t("providerForm.modelPlaceholder", { defaultValue: "" }),
+                    (value) =>
+                      handleRoleModelChange(
+                        row,
+                        row.supportsOneM
+                          ? setClaudeOneMMarker(value, usesOneM)
+                          : stripClaudeOneMMarker(value),
+                      ),
+                  )}
+                  {row.supportsOneM && (
+                    <div className="flex h-9 items-center justify-center">
+                      <Checkbox
+                        aria-label={t("providerForm.modelOneMHeader", {
+                          defaultValue: "声明支持 1M",
+                        })}
+                        checked={usesOneM}
+                        onCheckedChange={(checked) =>
+                          handleRoleOneMChange(row, checked === true)
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
-            <div className="space-y-2 border-t pt-4">
-              <FormLabel htmlFor="claudeModel">
-                {t("providerForm.fallbackModelLabel", {
-                  defaultValue: "默认兜底模型",
-                })}
-              </FormLabel>
-              {renderModelInput(
-                "claudeModel",
-                claudeModel,
-                "ANTHROPIC_MODEL",
-                t("providerForm.modelPlaceholder", { defaultValue: "" }),
-              )}
-              <p className="text-xs text-muted-foreground">
-                {t("providerForm.fallbackModelHint", {
-                  defaultValue:
-                    "仅在 Claude Code 请求没有明确落到 Sonnet、Opus 或 Haiku 角色时使用；通常可以留空。",
-                })}
-              </p>
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
+          <div className="space-y-2">
+            <FormLabel htmlFor="claudeModel">
+              {t("providerForm.fallbackModelLabel", {
+                defaultValue: "默认兜底模型",
+              })}
+            </FormLabel>
+            {renderModelInput(
+              "claudeModel",
+              claudeModel,
+              "ANTHROPIC_MODEL",
+              t("providerForm.modelPlaceholder", { defaultValue: "" }),
+            )}
+          </div>
+        </div>
       )}
-    </>
+    </div>
   );
 }

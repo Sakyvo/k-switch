@@ -1,11 +1,11 @@
 //! Provider import from deep link
 //!
-//! Handles importing provider configurations via ccswitch:// URLs.
+//! Handles importing provider configurations via k-switch:// URLs.
 
 use super::utils::{decode_base64_param, infer_homepage_from_endpoint};
 use super::DeepLinkImportRequest;
 use crate::error::AppError;
-use crate::provider::{ClaudeDesktopMode, Provider, ProviderMeta, UsageScript};
+use crate::provider::{ClaudeDesktopMode, Provider, ProviderMeta};
 use crate::services::ProviderService;
 use crate::store::AppState;
 use crate::AppType;
@@ -107,6 +107,11 @@ pub fn import_provider_from_deeplink(
         .to_lowercase();
     provider.id = format!("{sanitized_name}-{timestamp}");
 
+    ProviderService::apply_new_provider_common_config_policy(
+        state,
+        app_type.clone(),
+        &mut provider,
+    )?;
     let provider_id = provider.id.clone();
 
     // Use ProviderService to add the provider
@@ -150,8 +155,8 @@ pub(crate) fn build_provider_from_request(
         AppType::Hermes => build_hermes_settings(request),
     };
 
-    // Build usage script configuration if provided
-    let mut meta = build_provider_meta(request)?;
+    // ADR 0010：深链中的 usage 参数可解析但不再写入供应商 meta（静默忽略）
+    let mut meta: Option<ProviderMeta> = None;
     if matches!(app_type, AppType::ClaudeDesktop) {
         meta.get_or_insert_with(ProviderMeta::default)
             .claude_desktop_mode = Some(ClaudeDesktopMode::Direct);
@@ -167,8 +172,6 @@ pub(crate) fn build_provider_from_request(
         sort_index: None,
         notes: request.notes.clone(),
         meta,
-        icon: request.icon.clone(),
-        icon_color: None,
         in_failover_queue: false,
     };
 
@@ -183,64 +186,6 @@ fn get_primary_endpoint(request: &DeepLinkImportRequest) -> String {
         .and_then(|ep| ep.split(',').next())
         .map(|s| s.trim().to_string())
         .unwrap_or_default()
-}
-
-/// Build provider meta with usage script configuration
-fn build_provider_meta(request: &DeepLinkImportRequest) -> Result<Option<ProviderMeta>, AppError> {
-    // Check if any usage script fields are provided
-    if request.usage_script.is_none()
-        && request.usage_enabled.is_none()
-        && request.usage_api_key.is_none()
-        && request.usage_base_url.is_none()
-        && request.usage_access_token.is_none()
-        && request.usage_user_id.is_none()
-        && request.usage_auto_interval.is_none()
-    {
-        return Ok(None);
-    }
-
-    // Decode usage script code if provided
-    let code = if let Some(script_b64) = &request.usage_script {
-        let decoded = decode_base64_param("usage_script", script_b64)?;
-        String::from_utf8(decoded)
-            .map_err(|e| AppError::InvalidInput(format!("Invalid UTF-8 in usage_script: {e}")))?
-    } else {
-        String::new()
-    };
-
-    // Determine enabled state: explicit param > has code > false
-    let enabled = request.usage_enabled.unwrap_or(!code.is_empty());
-
-    // Build UsageScript - use provider's API key and endpoint as defaults
-    // Note: use primary endpoint only (first one if comma-separated)
-    let usage_script = UsageScript {
-        enabled,
-        language: "javascript".to_string(),
-        code,
-        timeout: Some(10),
-        api_key: request
-            .usage_api_key
-            .clone()
-            .or_else(|| request.api_key.clone()),
-        base_url: request.usage_base_url.clone().or_else(|| {
-            let primary = get_primary_endpoint(request);
-            if primary.is_empty() {
-                None
-            } else {
-                Some(primary)
-            }
-        }),
-        access_token: request.usage_access_token.clone(),
-        user_id: request.usage_user_id.clone(),
-        template_type: None, // Deeplink providers don't specify template type (will use backward compatibility logic)
-        auto_query_interval: request.usage_auto_interval,
-        coding_plan_provider: None,
-    };
-
-    Ok(Some(ProviderMeta {
-        usage_script: Some(usage_script),
-        ..Default::default()
-    }))
 }
 
 /// Build Claude settings configuration

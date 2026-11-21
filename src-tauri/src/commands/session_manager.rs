@@ -1,5 +1,8 @@
 #![allow(non_snake_case)]
 
+use tauri::AppHandle;
+use tauri_plugin_opener::OpenerExt;
+
 use crate::session_manager;
 
 #[tauri::command]
@@ -82,4 +85,69 @@ pub async fn delete_sessions(
     tauri::async_runtime::spawn_blocking(move || session_manager::delete_sessions(&items))
         .await
         .map_err(|e| format!("Failed to delete sessions: {e}"))
+}
+
+/// 打开会话记录的项目目录。
+///
+/// 会话浏览是只读查看：目录不存在时报错而不是创建它。
+#[tauri::command]
+pub async fn open_session_project_dir(app: AppHandle, path: String) -> Result<bool, String> {
+    let dir = validate_session_project_dir(&path)?;
+
+    app.opener()
+        .open_path(dir.to_string_lossy().to_string(), None::<String>)
+        .map_err(|e| format!("打开文件夹失败: {e}"))?;
+
+    Ok(true)
+}
+
+/// 校验要打开的项目目录：空路径、相对路径与不存在的目录都拒绝。
+fn validate_session_project_dir(path: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("项目目录为空".to_string());
+    }
+
+    let dir = std::path::PathBuf::from(trimmed);
+    if !dir.is_absolute() {
+        return Err(format!("项目目录不是绝对路径: {trimmed}"));
+    }
+    if !dir.is_dir() {
+        return Err(format!("项目目录不存在: {trimmed}"));
+    }
+
+    Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn existing_directory_is_accepted() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().to_string_lossy().to_string();
+        assert!(validate_session_project_dir(&path).is_ok());
+    }
+
+    #[test]
+    fn missing_directory_is_never_created() {
+        let temp = tempdir().expect("tempdir");
+        let missing = temp.path().join("gone");
+        let path = missing.to_string_lossy().to_string();
+
+        assert!(validate_session_project_dir(&path).is_err());
+        assert!(!missing.exists(), "must not create the directory");
+    }
+
+    #[test]
+    fn empty_path_is_rejected() {
+        assert!(validate_session_project_dir("   ").is_err());
+    }
+
+    #[test]
+    fn relative_path_is_rejected() {
+        assert!(validate_session_project_dir("some/relative/dir").is_err());
+    }
 }

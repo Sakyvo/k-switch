@@ -12,11 +12,13 @@ import type { SessionMeta } from "@/types";
 import {
   formatRelativeTime,
   formatSessionTitle,
+  getBaseName,
   getProviderIconName,
   getProviderLabel,
   getSessionKey,
   highlightText,
 } from "./utils";
+import { SessionTitleText } from "./SessionInlineMarkdown";
 
 interface SessionItemProps {
   session: SessionMeta;
@@ -43,6 +45,7 @@ export function SessionItem({
   const title = formatSessionTitle(session);
   const lastActive = session.lastActiveAt || session.createdAt || undefined;
   const sessionKey = getSessionKey(session);
+  const folderName = getBaseName(session.projectDir);
 
   return (
     <div
@@ -85,9 +88,11 @@ export function SessionItem({
               {getProviderLabel(session.providerId, t)}
             </TooltipContent>
           </Tooltip>
-          <span className="text-sm font-medium line-clamp-2 flex-1">
-            {searchQuery ? highlightText(title, searchQuery) : title}
-          </span>
+          <SessionTitleText
+            className="text-sm font-medium line-clamp-2 flex-1"
+            text={title}
+            searchQuery={searchQuery}
+          />
           <ChevronRight
             className={cn(
               "size-4 text-muted-foreground/50 shrink-0 transition-transform",
@@ -103,6 +108,21 @@ export function SessionItem({
               ? formatRelativeTime(lastActive, t)
               : t("common.unknown")}
           </span>
+          {folderName && (
+            <>
+              <span aria-hidden="true" className="text-muted-foreground/40">
+                ·
+              </span>
+              <span
+                className="truncate max-w-[120px]"
+                title={session.projectDir ?? undefined}
+              >
+                {searchQuery
+                  ? highlightText(folderName, searchQuery)
+                  : folderName}
+              </span>
+            </>
+          )}
         </div>
       </button>
     </div>

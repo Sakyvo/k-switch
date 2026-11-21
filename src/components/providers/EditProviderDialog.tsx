@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { Provider } from "@/types";
 import {
   ProviderForm,
@@ -31,7 +32,24 @@ export function EditProviderDialog({
   isProxyTakeover = false,
 }: EditProviderDialogProps) {
   const { t } = useTranslation();
+  const tracksProfileDraft =
+    appId === "claude" || appId === "codex" || appId === "gemini";
   const [isFormSubmitting, setIsFormSubmitting] = useState(false);
+  const [isProviderDraftDirty, setIsProviderDraftDirty] = useState(false);
+  const [showDiscardWarning, setShowDiscardWarning] = useState(false);
+
+  useEffect(() => {
+    setIsProviderDraftDirty(false);
+    setShowDiscardWarning(false);
+  }, [appId, open, provider?.id]);
+
+  const requestClose = useCallback(() => {
+    if (tracksProfileDraft && isProviderDraftDirty) {
+      setShowDiscardWarning(true);
+      return;
+    }
+    onOpenChange(false);
+  }, [isProviderDraftDirty, onOpenChange, tracksProfileDraft]);
 
   // 默认使用传入的 provider.settingsConfig，若当前编辑对象是"当前生效供应商"，则尝试读取实时配置替换初始值
   const [liveSettings, setLiveSettings] = useState<Record<
@@ -53,6 +71,16 @@ export function EditProviderDialog({
 
       // 关键修复：只在首次打开时加载一次
       if (hasLoadedLive) {
+        return;
+      }
+
+      // Live settings are effective (base + profile); a profiled provider must
+      // always edit its database base to avoid folding shared fields into it.
+      if (provider.meta?.commonConfigProfileId) {
+        if (!cancelled) {
+          setLiveSettings(null);
+          setHasLoadedLive(true);
+        }
         return;
       }
 
@@ -129,27 +157,38 @@ export function EditProviderDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, provider?.id, appId, hasLoadedLive, isProxyTakeover]); // 只依赖 provider.id，不依赖整个 provider 对象
+  }, [
+    open,
+    provider?.id,
+    provider?.meta?.commonConfigProfileId,
+    appId,
+    hasLoadedLive,
+    isProxyTakeover,
+  ]);
 
   const initialSettingsConfig = useMemo(() => {
+    if (provider?.meta?.commonConfigProfileId) {
+      return provider.settingsConfig;
+    }
     return (liveSettings ?? provider?.settingsConfig ?? {}) as Record<
       string,
       unknown
     >;
-  }, [liveSettings, provider?.settingsConfig]); // 只依赖 settingsConfig，不依赖整个 provider
+  }, [
+    liveSettings,
+    provider?.meta?.commonConfigProfileId,
+    provider?.settingsConfig,
+  ]);
 
   // 固定 initialData，防止 provider 对象更新时重置表单
   const initialData = useMemo(() => {
     if (!provider) return null;
     return {
       name: provider.name,
-      notes: provider.notes,
-      websiteUrl: provider.websiteUrl,
+      websiteUrl: undefined,
       settingsConfig: initialSettingsConfig,
       category: provider.category,
       meta: provider.meta,
-      icon: provider.icon,
-      iconColor: provider.iconColor,
     };
   }, [
     open, // 修复：编辑保存后再次打开显示旧数据，依赖 open 确保每次打开时重新读取最新 provider 数据
@@ -178,11 +217,8 @@ export function EditProviderDialog({
         ...provider,
         id: nextProviderId,
         name: values.name.trim(),
-        notes: values.notes?.trim() || undefined,
-        websiteUrl: values.websiteUrl?.trim() || undefined,
+        // 088：websiteUrl 被废弃，保存路径不再写入
         settingsConfig: parsedConfig,
-        icon: values.icon?.trim() || undefined,
-        iconColor: values.iconColor?.trim() || undefined,
         ...(values.presetCategory ? { category: values.presetCategory } : {}),
         // 保留或更新 meta 字段
         ...(values.meta ? { meta: values.meta } : {}),
@@ -192,6 +228,7 @@ export function EditProviderDialog({
         provider: updatedProvider,
         originalId: provider.id,
       });
+      setIsProviderDraftDirty(false);
       onOpenChange(false);
     },
     [appId, onSubmit, onOpenChange, provider],
@@ -204,18 +241,24 @@ export function EditProviderDialog({
   return (
     <FullScreenPanel
       isOpen={open}
-      title={t("provider.editProvider")}
-      onClose={() => onOpenChange(false)}
+      title={t("provider.editProviderNamed", { app: t(`apps.${appId}`) })}
+      onClose={requestClose}
+      showCloseButton
       footer={
-        <Button
-          type="submit"
-          form="provider-form"
-          disabled={isFormSubmitting}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
-        >
-          <Save className="h-4 w-4 mr-2" />
-          {t("common.save")}
-        </Button>
+        <>
+          <Button type="button" variant="outline" onClick={requestClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="submit"
+            form="provider-form"
+            disabled={isFormSubmitting}
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            <Save className="h-4 w-4 mr-2" />
+            {t("common.save")}
+          </Button>
+        </>
       }
     >
       <ProviderForm
@@ -223,10 +266,26 @@ export function EditProviderDialog({
         providerId={provider.id}
         submitLabel={t("common.save")}
         onSubmit={handleSubmit}
-        onCancel={() => onOpenChange(false)}
+        onCancel={requestClose}
         onSubmittingChange={setIsFormSubmitting}
+        onDirtyChange={tracksProfileDraft ? setIsProviderDraftDirty : undefined}
         initialData={initialData}
         showButtons={false}
+      />
+      <ConfirmDialog
+        isOpen={showDiscardWarning}
+        variant="destructive"
+        zIndex="top"
+        title={t("providerForm.unsavedExitTitle")}
+        message={t("providerForm.unsavedExitMessage")}
+        confirmText={t("providerForm.discardChanges")}
+        cancelText={t("providerForm.continueEditing")}
+        onConfirm={() => {
+          setShowDiscardWarning(false);
+          setIsProviderDraftDirty(false);
+          onOpenChange(false);
+        }}
+        onCancel={() => setShowDiscardWarning(false)}
       />
     </FullScreenPanel>
   );

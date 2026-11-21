@@ -5,6 +5,56 @@ use std::collections::HashMap;
 
 // SSOT 模式：不再写供应商副本文件
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommonConfigProfile {
+    pub id: String,
+    pub app_type: String,
+    pub name: String,
+    pub content: String,
+    pub is_default: bool,
+    /// 档案类型：global（全局通用）或 provider（服务商通用，仅 Codex）
+    #[serde(default = "default_profile_kind")]
+    pub kind: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_profile_kind() -> String {
+    "global".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NewProviderCommonConfigPolicy {
+    pub enabled: bool,
+    pub claude_profile_id: String,
+    pub codex_profile_id: String,
+    pub gemini_profile_id: String,
+}
+
+impl Default for NewProviderCommonConfigPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            claude_profile_id: "claude-default".to_string(),
+            codex_profile_id: "codex-default".to_string(),
+            gemini_profile_id: "gemini-default".to_string(),
+        }
+    }
+}
+
+impl NewProviderCommonConfigPolicy {
+    pub fn profile_id(&self, app_type: &crate::app_config::AppType) -> Option<&str> {
+        match app_type {
+            crate::app_config::AppType::Claude => Some(&self.claude_profile_id),
+            crate::app_config::AppType::Codex => Some(&self.codex_profile_id),
+            crate::app_config::AppType::Gemini => Some(&self.gemini_profile_id),
+            _ => None,
+        }
+    }
+}
+
 /// 供应商结构体
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Provider {
@@ -29,13 +79,6 @@ pub struct Provider {
     /// 供应商元数据（不写入 live 配置，仅存于 ~/.cc-switch/config.json）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meta: Option<ProviderMeta>,
-    /// 图标名称（如 "openai", "anthropic"）
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    /// 图标颜色（Hex 格式，如 "#00A67E"）
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "iconColor")]
-    pub icon_color: Option<String>,
     /// 是否加入故障转移队列
     #[serde(default)]
     #[serde(rename = "inFailoverQueue")]
@@ -60,8 +103,6 @@ impl Provider {
             sort_index: None,
             notes: None,
             meta: None,
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         }
     }
@@ -74,14 +115,6 @@ impl Provider {
         self.meta
             .as_ref()
             .map(|m| m.codex_fast_mode_enabled())
-            .unwrap_or(false)
-    }
-
-    pub fn has_usage_script_enabled(&self) -> bool {
-        self.meta
-            .as_ref()
-            .and_then(|m| m.usage_script.as_ref())
-            .map(|s| s.enabled)
             .unwrap_or(false)
     }
 }
@@ -131,47 +164,13 @@ pub struct UsageScript {
     pub coding_plan_provider: Option<String>,
 }
 
-/// 用量数据
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UsageData {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "planName")]
-    pub plan_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extra: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "isValid")]
-    pub is_valid: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "invalidMessage")]
-    pub invalid_message: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub total: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub used: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remaining: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unit: Option<String>,
-}
-
-/// 用量查询结果（支持多套餐）
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UsageResult {
-    pub success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data: Option<Vec<UsageData>>, // 支持返回多个套餐
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
 /// 供应商单独的模型测试配置
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProviderTestConfig {
-    /// 是否启用单独配置（false 时使用全局配置）
+    /// 是否启用单独的超时、提示词、阈值和重试参数
     #[serde(default)]
     pub enabled: bool,
-    /// 测试用的模型名称（覆盖全局配置）
+    /// 模型测试目标（非空时覆盖应用全局目标）
     #[serde(rename = "testModel", skip_serializing_if = "Option::is_none")]
     pub test_model: Option<String>,
     /// 超时时间（秒）
@@ -250,6 +249,17 @@ pub struct ProviderMeta {
         skip_serializing_if = "Option::is_none"
     )]
     pub common_config_enabled: Option<bool>,
+    #[serde(
+        rename = "commonConfigProfileId",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub common_config_profile_id: Option<String>,
+    /// 服务商通用配置档案 ID（第二槽位，仅 Codex）
+    #[serde(
+        rename = "providerCommonConfigProfileId",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub provider_common_config_profile_id: Option<String>,
     /// Claude Desktop 3P 写入模式：direct（直连）或 proxy（预留）
     #[serde(rename = "claudeDesktopMode", skip_serializing_if = "Option::is_none")]
     pub claude_desktop_mode: Option<ClaudeDesktopMode>,
@@ -275,12 +285,6 @@ pub struct ProviderMeta {
         skip_serializing_if = "Option::is_none"
     )]
     pub partner_promotion_key: Option<String>,
-    /// 成本倍数（用于计算实际成本）
-    #[serde(rename = "costMultiplier", skip_serializing_if = "Option::is_none")]
-    pub cost_multiplier: Option<String>,
-    /// 计费模式来源（response/request）
-    #[serde(rename = "pricingModelSource", skip_serializing_if = "Option::is_none")]
-    pub pricing_model_source: Option<String>,
     /// 每日消费限额（USD）
     #[serde(rename = "limitDailyUsd", skip_serializing_if = "Option::is_none")]
     pub limit_daily_usd: Option<String>,
@@ -328,6 +332,9 @@ pub struct ProviderMeta {
     /// 用于多账号支持，关联到特定的 GitHub 账号
     #[serde(rename = "githubAccountId", skip_serializing_if = "Option::is_none")]
     pub github_account_id: Option<String>,
+    /// 迁移后无法恢复可写 API 凭据时的安全状态标记。
+    #[serde(rename = "needsCredential", skip_serializing_if = "Option::is_none")]
+    pub needs_credential: Option<bool>,
 }
 
 impl ProviderMeta {
@@ -458,13 +465,6 @@ pub struct UniversalProvider {
     /// 备注信息
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
-    /// 图标名称
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    /// 图标颜色
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "iconColor")]
-    pub icon_color: Option<String>,
     /// 元数据
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meta: Option<ProviderMeta>,
@@ -497,8 +497,6 @@ impl UniversalProvider {
             models: UniversalProviderModels::default(),
             website_url: None,
             notes: None,
-            icon: None,
-            icon_color: None,
             meta: None,
             created_at: Some(chrono::Utc::now().timestamp_millis()),
             sort_index: None,
@@ -546,8 +544,6 @@ impl UniversalProvider {
             sort_index: self.sort_index,
             notes: self.notes.clone(),
             meta: self.meta.clone(),
-            icon: self.icon.clone(),
-            icon_color: self.icon_color.clone(),
             in_failover_queue: false,
         })
     }
@@ -561,7 +557,7 @@ impl UniversalProvider {
         let models = self.models.codex.as_ref();
         let model = models
             .and_then(|m| m.model.clone())
-            .unwrap_or_else(|| "gpt-4o".to_string());
+            .unwrap_or_else(|| "gpt-6-astra".to_string());
         let reasoning_effort = models
             .and_then(|m| m.reasoning_effort.clone())
             .unwrap_or_else(|| "high".to_string());
@@ -611,8 +607,6 @@ requires_openai_auth = true"#
             sort_index: self.sort_index,
             notes: self.notes.clone(),
             meta: self.meta.clone(),
-            icon: self.icon.clone(),
-            icon_color: self.icon_color.clone(),
             in_failover_queue: false,
         })
     }
@@ -646,8 +640,6 @@ requires_openai_auth = true"#
             sort_index: self.sort_index,
             notes: self.notes.clone(),
             meta: self.meta.clone(),
-            icon: self.icon.clone(),
-            icon_color: self.icon_color.clone(),
             in_failover_queue: false,
         })
     }
@@ -754,35 +746,9 @@ pub struct OpenCodeModelLimit {
 mod tests {
     use super::{
         ClaudeModelConfig, CodexModelConfig, GeminiModelConfig, OpenCodeProviderConfig, Provider,
-        ProviderManager, ProviderMeta, UniversalProvider,
+        ProviderManager, UniversalProvider,
     };
     use serde_json::json;
-
-    #[test]
-    fn provider_meta_serializes_pricing_model_source() {
-        let meta = ProviderMeta {
-            pricing_model_source: Some("response".to_string()),
-            ..ProviderMeta::default()
-        };
-
-        let value = serde_json::to_value(&meta).expect("serialize ProviderMeta");
-
-        assert_eq!(
-            value
-                .get("pricingModelSource")
-                .and_then(|item| item.as_str()),
-            Some("response")
-        );
-        assert!(value.get("pricing_model_source").is_none());
-    }
-
-    #[test]
-    fn provider_meta_omits_pricing_model_source_when_none() {
-        let meta = ProviderMeta::default();
-        let value = serde_json::to_value(&meta).expect("serialize ProviderMeta");
-
-        assert!(value.get("pricingModelSource").is_none());
-    }
 
     #[test]
     fn provider_with_id_populates_defaults() {
@@ -805,8 +771,6 @@ mod tests {
         assert!(provider.sort_index.is_none());
         assert!(provider.notes.is_none());
         assert!(provider.meta.is_none());
-        assert!(provider.icon.is_none());
-        assert!(provider.icon_color.is_none());
         assert!(!provider.in_failover_queue);
     }
 
@@ -941,6 +905,7 @@ mod tests {
             .expect("config toml");
 
         assert!(config.contains("base_url = \"https://api.example.com/v1\""));
+        assert!(config.contains("model = \"gpt-6-astra\""));
     }
 
     #[test]

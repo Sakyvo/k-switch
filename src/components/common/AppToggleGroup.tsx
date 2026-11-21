@@ -28,6 +28,8 @@ export const AppToggleGroup: React.FC<AppToggleGroupProps> = ({
             <TooltipTrigger asChild>
               <button
                 type="button"
+                aria-label={label}
+                aria-pressed={Boolean(enabled)}
                 onClick={() => onToggle(app, !enabled)}
                 className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all ${
                   enabled ? activeClass : "opacity-35 hover:opacity-70"

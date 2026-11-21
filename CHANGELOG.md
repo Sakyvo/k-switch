@@ -1,9 +1,22 @@
 # Changelog
 
-All notable changes to CC Switch will be documented in this file.
+All notable changes to CC Switch / K Switch will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## K Switch 1.0.0 (2026-09-08)
+
+- 身份更名：CC Switch Lite → **K Switch**。应用身份（数据目录 `~/.k-switch`、数据库 `k-switch.db`、深链 `k-switch://`、WebDAV 命名空间 `k-switch-sync`、托盘/日志/主题标识、安装包与可执行文件名）全部切换；版本自此以 K Switch 重新起算 1.0.0。
+- 例外保留：默认代理端口 15731、Claude Desktop profile UUID 不变（ADR 0007）。
+- 一次性数据目录搬迁：旧 `~/.cc-switch-lite` 独存时原地重命名；并存时弹窗择一。
+- 交付器械内建：`scripts/delivery.ps1` / `verify.ps1` / `shortcut.ps1` 与 `fingerprint.py` 落地 `.docs/build-output.md` 契约。
+- 前瞻：pi 接入批次（054–059）在后续 1.x 中提供。
+
+## （历史）原 CC Switch Lite 期记录
+
+以下内容为更名前 CC Switch Lite 时期上游 3.15.0 基线与其后的自研批次记录，仅作历史参考。
+
 
 ## [Unreleased]
 

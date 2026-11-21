@@ -30,8 +30,9 @@ export interface ClaudeDesktopRoutePreset {
  * 后端 `next_catalog_safe_route_id` 都从此映射派生 routeId，避免散落硬编码。
  */
 export const CLAUDE_DESKTOP_ROLE_ROUTE_IDS = {
-  sonnet: "claude-sonnet-4-6",
-  opus: "claude-opus-4-7",
+  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-5",
+  fable: "claude-fable-5-1",
   haiku: "claude-haiku-4-5",
 } as const;
 

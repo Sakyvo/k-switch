@@ -2,6 +2,7 @@ import { renderHook, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import i18n from "i18next";
 import { useSettingsForm } from "@/hooks/useSettingsForm";
+import { LANGUAGE_STORAGE_KEY } from "@/config/liteIdentity";
 
 const useSettingsQueryMock = vi.fn();
 
@@ -33,7 +34,6 @@ describe("useSettingsForm Hook", () => {
       data: {
         showInTray: undefined,
         minimizeToTrayOnClose: undefined,
-        enableClaudePluginIntegration: undefined,
         claudeConfigDir: "  /Users/demo  ",
         codexConfigDir: "   ",
         language: "en",
@@ -49,8 +49,8 @@ describe("useSettingsForm Hook", () => {
 
     const settings = result.current.settings!;
     expect(settings.showInTray).toBe(true);
+    expect(settings.trayMenuOnLeftClick).toBe(true); // 127: 默认快速显示开启
     expect(settings.minimizeToTrayOnClose).toBe(true);
-    expect(settings.enableClaudePluginIntegration).toBe(false);
     expect(settings.claudeConfigDir).toBe("/Users/demo");
     expect(settings.codexConfigDir).toBeUndefined();
     expect(settings.language).toBe("en");
@@ -63,7 +63,6 @@ describe("useSettingsForm Hook", () => {
       data: {
         showInTray: true,
         minimizeToTrayOnClose: true,
-        enableClaudePluginIntegration: false,
         claudeConfigDir: "/Users/demo",
         codexConfigDir: null,
         language: "ja",
@@ -86,7 +85,7 @@ describe("useSettingsForm Hook", () => {
       data: null,
       isLoading: false,
     });
-    window.localStorage.setItem("language", "en");
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
 
     const { result } = renderHook(() => useSettingsForm());
 
@@ -123,7 +122,6 @@ describe("useSettingsForm Hook", () => {
       data: {
         showInTray: true,
         minimizeToTrayOnClose: true,
-        enableClaudePluginIntegration: false,
         claudeConfigDir: "/origin",
         codexConfigDir: null,
         language: "en",
@@ -144,7 +142,6 @@ describe("useSettingsForm Hook", () => {
       result.current.resetSettings({
         showInTray: false,
         minimizeToTrayOnClose: false,
-        enableClaudePluginIntegration: true,
         claudeConfigDir: "  /reset  ",
         codexConfigDir: "   ",
         language: "zh",
@@ -154,7 +151,6 @@ describe("useSettingsForm Hook", () => {
     const settings = result.current.settings!;
     expect(settings.showInTray).toBe(false);
     expect(settings.minimizeToTrayOnClose).toBe(false);
-    expect(settings.enableClaudePluginIntegration).toBe(true);
     expect(settings.claudeConfigDir).toBe("/reset");
     expect(settings.codexConfigDir).toBeUndefined();
     expect(settings.language).toBe("zh");
@@ -167,7 +163,6 @@ describe("useSettingsForm Hook", () => {
       data: {
         showInTray: true,
         minimizeToTrayOnClose: true,
-        enableClaudePluginIntegration: false,
         claudeConfigDir: null,
         codexConfigDir: null,
         language: "zh",

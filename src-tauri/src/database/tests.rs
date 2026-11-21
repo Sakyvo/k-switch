@@ -4,11 +4,73 @@
 
 use super::*;
 use crate::app_config::MultiAppConfig;
+use crate::prompt::Prompt;
 use crate::provider::{Provider, ProviderManager};
+use crate::services::stream_check::StreamCheckConfig;
 use indexmap::IndexMap;
 use rusqlite::{params, Connection};
 use serde_json::json;
 use std::collections::HashMap;
+
+#[test]
+fn stream_check_default_does_not_rewrite_an_explicit_codex_target() {
+    let db = Database::memory().expect("memory database");
+    let explicit = StreamCheckConfig {
+        codex_model: "gpt-5.4@medium".to_string(),
+        ..StreamCheckConfig::default()
+    };
+
+    db.save_stream_check_config(&explicit)
+        .expect("save explicit stream-check config");
+
+    assert_eq!(
+        db.get_stream_check_config()
+            .expect("load explicit stream-check config")
+            .codex_model,
+        "gpt-5.4@medium"
+    );
+}
+
+#[test]
+fn legacy_json_migration_preserves_existing_prompt_rows_without_importing_profiles() {
+    let mut config = MultiAppConfig::default();
+    config.prompts.claude.prompts.insert(
+        "legacy".to_string(),
+        Prompt {
+            id: "legacy".to_string(),
+            name: "Legacy profile".to_string(),
+            content: "must not migrate".to_string(),
+            description: None,
+            enabled: true,
+            created_at: None,
+            updated_at: None,
+        },
+    );
+    let db = Database::memory().expect("memory database");
+    {
+        let conn = db.conn.lock().expect("database lock");
+        conn.execute(
+            "INSERT INTO prompts (id, app_type, name, content, enabled) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params!["existing", "claude", "Existing", "keep me", true],
+        )
+        .expect("insert existing prompt row");
+    }
+
+    db.migrate_from_json(&config)
+        .expect("migrate legacy config");
+
+    let conn = db.conn.lock().expect("database lock");
+    let rows = conn
+        .prepare("SELECT id, content FROM prompts WHERE app_type = ?1 ORDER BY id")
+        .expect("prepare prompt query")
+        .query_map(params!["claude"], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .expect("query prompt rows")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("collect prompt rows");
+    assert_eq!(rows, vec![("existing".to_string(), "keep me".to_string())]);
+}
 use tempfile::NamedTempFile;
 
 const LEGACY_SCHEMA_SQL: &str = r#"
@@ -184,6 +246,210 @@ fn schema_migration_rejects_future_version() {
 }
 
 #[test]
+fn schema_migration_v10_adds_common_config_profiles_and_provider_reference() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    Database::create_tables_on_conn(&conn).expect("create v10 tables");
+    conn.execute(
+        "INSERT INTO providers (id, app_type, name, settings_config)
+         VALUES ('existing', 'claude', 'Existing', '{}')",
+        [],
+    )
+    .expect("seed existing provider");
+    Database::set_user_version(&conn, 10).expect("mark schema v10");
+
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v10 to current");
+
+    assert!(
+        Database::has_column(&conn, "providers", "common_config_profile_id")
+            .expect("check provider profile reference")
+    );
+    let existing_reference: Option<String> = conn
+        .query_row(
+            "SELECT common_config_profile_id FROM providers
+             WHERE id = 'existing' AND app_type = 'claude'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read migrated provider reference");
+    assert_eq!(existing_reference, None);
+    let default_content: String = conn
+        .query_row(
+            "SELECT content FROM common_config_profiles
+             WHERE id = 'claude-default' AND app_type = 'claude'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read migrated Claude default profile");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&default_content)
+            .expect("default profile contains valid JSON"),
+        json!({ "includeCoAuthoredBy": false })
+    );
+    let codex_default: String = conn
+        .query_row(
+            "SELECT content FROM common_config_profiles
+             WHERE id = 'codex-default' AND app_type = 'codex'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read migrated Codex default profile");
+    assert!(codex_default.trim().is_empty());
+    let gemini_default: String = conn
+        .query_row(
+            "SELECT content FROM common_config_profiles
+             WHERE id = 'gemini-default' AND app_type = 'gemini'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read migrated Gemini default profile");
+    assert_eq!(gemini_default, "{}");
+}
+
+#[test]
+fn schema_migration_v11_to_v12_keeps_default_profiles_intact() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    Database::create_tables_on_conn(&conn).expect("create v11 tables");
+    // seed default profiles manually to simulate v11 state
+    Database::seed_default_common_config_profiles(&conn).expect("seed v11 default profiles");
+    Database::set_user_version(&conn, 11).expect("mark schema v11");
+
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v11 to v12");
+
+    assert_eq!(
+        Database::get_user_version(&conn).expect("read version"),
+        SCHEMA_VERSION
+    );
+    // default profile rows仍然存在且内容为 seed 值（运行时分层迁移才负责填入真实内容）
+    let claude_default_content: String = conn
+        .query_row(
+            "SELECT content FROM common_config_profiles
+             WHERE id = 'claude-default' AND app_type = 'claude'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read claude default");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&claude_default_content).expect("valid JSON"),
+        json!({ "includeCoAuthoredBy": false })
+    );
+}
+
+#[test]
+fn schema_migration_v12_to_v13_adds_kind_and_provider_profile_column() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    Database::create_tables_on_conn(&conn).expect("create v12 tables");
+    Database::seed_default_common_config_profiles(&conn).expect("seed v12 defaults");
+    Database::set_user_version(&conn, 12).expect("mark schema v12");
+
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v12 to v13");
+
+    assert_eq!(
+        Database::get_user_version(&conn).expect("read version"),
+        SCHEMA_VERSION
+    );
+
+    // kind 列存在且存量 default 为 global
+    let kind: String = conn
+        .query_row(
+            "SELECT kind FROM common_config_profiles WHERE id = 'codex-default'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read codex default kind");
+    assert_eq!(kind, "global");
+
+    // 服务商 default 种子已插入
+    let provider_default: (String, String) = conn
+        .query_row(
+            "SELECT kind, content FROM common_config_profiles WHERE id = 'codex-provider-default'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read codex provider default");
+    assert_eq!(provider_default.0, "provider");
+    assert_eq!(provider_default.1, "");
+
+    // providers 表有 provider_common_config_profile_id 列
+    let has_col: bool = conn
+        .prepare("SELECT provider_common_config_profile_id FROM providers LIMIT 0")
+        .is_ok();
+    assert!(
+        has_col,
+        "providers should have provider_common_config_profile_id column"
+    );
+}
+
+#[test]
+fn startup_on_a_genuine_v12_database_succeeds() {
+    // 真实 v12 形态：表无 kind 列、旧 UNIQUE(app_type,name)、旧默认索引。
+    // 回归目标：048 初版曾在此形态上启动崩溃（种子 INSERT 引用不存在的 kind 列）。
+    let conn = Connection::open_in_memory().expect("open memory db");
+    conn.execute_batch(
+        "CREATE TABLE common_config_profiles (
+            id TEXT PRIMARY KEY,
+            app_type TEXT NOT NULL CHECK (app_type IN ('claude', 'codex', 'gemini')),
+            name TEXT NOT NULL COLLATE NOCASE,
+            content TEXT NOT NULL,
+            is_default BOOLEAN NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            UNIQUE (app_type, name)
+        );
+        CREATE UNIQUE INDEX idx_common_config_profiles_default
+            ON common_config_profiles(app_type) WHERE is_default = 1;
+        INSERT INTO common_config_profiles
+            (id, app_type, name, content, is_default, created_at, updated_at)
+        VALUES
+            ('claude-default', 'claude', 'default', '{\"includeCoAuthoredBy\":false}', 1, 0, 0),
+            ('codex-default', 'codex', 'default', '', 1, 0, 0),
+            ('gemini-default', 'gemini', 'default', '{}', 1, 0, 0);",
+    )
+    .expect("build genuine v12 common_config_profiles table");
+    Database::set_user_version(&conn, 12).expect("mark schema v12");
+
+    // 真实启动顺序：先 create_tables（含种子），再迁移。两步都不得报错。
+    Database::create_tables_on_conn(&conn).expect("startup create_tables on v12 db");
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v12 to v13");
+
+    assert_eq!(
+        Database::get_user_version(&conn).expect("read version"),
+        SCHEMA_VERSION
+    );
+
+    // kind 列存在，三条存量 default 归 global
+    for id in ["claude-default", "codex-default", "gemini-default"] {
+        let kind: String = conn
+            .query_row(
+                "SELECT kind FROM common_config_profiles WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .expect("read kind");
+        assert_eq!(kind, "global", "{id} should stay global");
+    }
+
+    // 服务商 default 种子已就位
+    let provider_default: (String, String) = conn
+        .query_row(
+            "SELECT kind, content FROM common_config_profiles WHERE id = 'codex-provider-default'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read codex provider default");
+    assert_eq!(provider_default.0, "provider");
+    assert_eq!(provider_default.1, "");
+
+    // providers 表有 provider_common_config_profile_id 列
+    let has_col: bool = conn
+        .prepare("SELECT provider_common_config_profile_id FROM providers LIMIT 0")
+        .is_ok();
+    assert!(
+        has_col,
+        "providers should have provider_common_config_profile_id column"
+    );
+}
+
+#[test]
 fn schema_migration_adds_missing_columns_for_providers() {
     let conn = Connection::open_in_memory().expect("open memory db");
 
@@ -285,10 +551,6 @@ fn schema_create_tables_include_pricing_model_columns() {
         normalize_default(&pricing_source.default).as_deref(),
         Some("response")
     );
-
-    let request_model = get_column_info(&conn, "proxy_request_logs", "request_model");
-    assert_eq!(request_model.r#type, "TEXT");
-    assert_eq!(request_model.notnull, 0);
 }
 
 #[test]
@@ -334,10 +596,6 @@ fn schema_migration_v4_adds_pricing_model_columns() {
         normalize_default(&pricing_source.default).as_deref(),
         Some("response")
     );
-
-    let request_model = get_column_info(&conn, "proxy_request_logs", "request_model");
-    assert_eq!(request_model.r#type, "TEXT");
-    assert_eq!(request_model.notnull, 0);
 
     assert_eq!(
         Database::get_user_version(&conn).expect("version after migration"),
@@ -522,11 +780,15 @@ fn migration_from_v3_8_schema_v1_to_current_schema_v3() {
         .expect("count proxy_config rows");
     assert_eq!(proxy_rows, 3);
 
-    // model_pricing 应具备默认数据（迁移时会 seed）
-    let pricing_rows: i64 = conn
-        .query_row("SELECT COUNT(*) FROM model_pricing", [], |r| r.get(0))
-        .expect("count model_pricing rows");
-    assert!(pricing_rows > 0, "model_pricing should be seeded");
+    // token 使用统计表已移除（ADR 0009，v14 DROP）
+    let pricing_table: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='model_pricing'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("check model_pricing existence");
+    assert_eq!(pricing_table, 0, "model_pricing must be dropped");
 }
 
 #[test]
@@ -571,8 +833,6 @@ fn dry_run_validates_schema_compatibility() {
             sort_index: None,
             notes: None,
             meta: None,
-            icon: None,
-            icon_color: None,
             in_failover_queue: false,
         },
     );
@@ -604,65 +864,6 @@ fn dry_run_validates_schema_compatibility() {
 }
 
 #[test]
-fn schema_model_pricing_is_seeded_on_init() {
-    let db = Database::memory().expect("create memory db");
-
-    let conn = db.conn.lock().expect("lock conn");
-
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM model_pricing", [], |row| row.get(0))
-        .expect("count pricing");
-
-    assert!(
-        count > 0,
-        "模型定价数据应该在初始化时自动填充，实际数量: {}",
-        count
-    );
-
-    // 验证包含 Claude 模型
-    let claude_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM model_pricing WHERE model_id LIKE 'claude-%'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("check claude");
-    assert!(
-        claude_count > 0,
-        "应该包含 Claude 模型定价，实际数量: {}",
-        claude_count
-    );
-
-    // 验证包含 GPT 模型
-    let gpt_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM model_pricing WHERE model_id LIKE 'gpt-%'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("check gpt");
-    assert!(
-        gpt_count > 0,
-        "应该包含 GPT 模型定价，实际数量: {}",
-        gpt_count
-    );
-
-    // 验证包含 Gemini 模型
-    let gemini_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM model_pricing WHERE model_id LIKE 'gemini-%'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("check gemini");
-    assert!(
-        gemini_count > 0,
-        "应该包含 Gemini 模型定价，实际数量: {}",
-        gemini_count
-    );
-}
-
-#[test]
 fn ensure_incremental_auto_vacuum_rebuilds_existing_file_db() {
     let temp = NamedTempFile::new().expect("create temp db file");
     let path = temp.path().to_path_buf();
@@ -688,5 +889,94 @@ fn ensure_incremental_auto_vacuum_rebuilds_existing_file_db() {
         Database::get_auto_vacuum_mode(&reopened).expect("auto_vacuum after rebuild"),
         2,
         "file db should persist INCREMENTAL auto_vacuum after VACUUM rebuild"
+    );
+}
+
+#[test]
+fn schema_migration_v14_to_v15_drops_provider_icon_columns() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    Database::create_tables_on_conn(&conn).expect("create tables");
+    // 模拟 v14 时代的表形状（098 前带 icon 列）；当前 create_tables 已含时跳过
+    if !Database::has_column(&conn, "providers", "icon").expect("check icon") {
+        conn.execute("ALTER TABLE providers ADD COLUMN icon TEXT", [])
+            .expect("add legacy icon column");
+    }
+    if !Database::has_column(&conn, "providers", "icon_color").expect("check icon_color") {
+        conn.execute("ALTER TABLE providers ADD COLUMN icon_color TEXT", [])
+            .expect("add legacy icon_color column");
+    }
+    conn.execute(
+        "INSERT INTO providers (id, app_type, name, settings_config, icon, icon_color, meta)
+         VALUES ('p1', 'claude', 'Anthropic 官方', '{}', 'anthropic', '#D4915D', '{\"x\":1}')",
+        [],
+    )
+    .expect("seed provider with legacy icon");
+    Database::set_user_version(&conn, 14).expect("mark schema v14");
+
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v14 to current");
+
+    assert!(
+        !Database::has_column(&conn, "providers", "icon").expect("check icon"),
+        "providers.icon 应在 v15 移除"
+    );
+    assert!(
+        !Database::has_column(&conn, "providers", "icon_color").expect("check icon_color"),
+        "providers.icon_color 应在 v15 移除"
+    );
+    let (name, meta): (String, String) = conn
+        .query_row(
+            "SELECT name, meta FROM providers WHERE id = 'p1' AND app_type = 'claude'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read migrated provider");
+    assert_eq!(name, "Anthropic 官方");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&meta).expect("meta json"),
+        json!({"x":1})
+    );
+}
+
+#[test]
+fn schema_migration_v15_to_v16_strips_billing_meta_keys() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    Database::create_tables_on_conn(&conn).expect("create tables");
+    conn.execute(
+        "INSERT INTO providers (id, app_type, name, settings_config, meta)
+         VALUES ('p1', 'claude', 'A', '{}', '{\"costMultiplier\":\"1.5\",\"pricingModelSource\":\"response\",\"notes\":\"keep\"}')",
+        [],
+    )
+    .expect("seed provider with billing meta");
+    conn.execute(
+        "INSERT INTO providers (id, app_type, name, settings_config, meta)
+         VALUES ('p2', 'codex', 'B', '{}', '{\"websiteUrl\":\"x\"}')",
+        [],
+    )
+    .expect("seed provider without billing meta");
+    Database::set_user_version(&conn, 15).expect("mark schema v15");
+
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v15 to current");
+
+    let meta1: String = conn
+        .query_row("SELECT meta FROM providers WHERE id = 'p1'", [], |row| {
+            row.get(0)
+        })
+        .expect("read p1 meta");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&meta1).expect("meta json"),
+        json!({"notes":"keep"})
+    );
+    let meta2: String = conn
+        .query_row("SELECT meta FROM providers WHERE id = 'p2'", [], |row| {
+            row.get(0)
+        })
+        .expect("read p2 meta");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&meta2).expect("meta json"),
+        json!({"websiteUrl":"x"})
+    );
+    assert_eq!(
+        Database::get_user_version(&conn).expect("read version"),
+        SCHEMA_VERSION
     );
 }

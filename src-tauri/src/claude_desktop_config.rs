@@ -2,6 +2,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 #[cfg(any(target_os = "macos", windows))]
 use crate::config::get_home_dir;
@@ -11,8 +12,8 @@ use crate::database::CLAUDE_DESKTOP_OFFICIAL_PROVIDER_ID;
 use crate::error::AppError;
 use crate::provider::{ClaudeDesktopMode, Provider};
 
-pub const PROFILE_ID: &str = "00000000-0000-4000-8000-000000157210";
-pub const PROFILE_NAME: &str = "CC Switch";
+pub const PROFILE_ID: &str = crate::identity::CLAUDE_DESKTOP_PROFILE_ID;
+pub const PROFILE_NAME: &str = crate::identity::PRODUCT_NAME;
 
 #[cfg(any(target_os = "macos", windows, test))]
 const CONFIG_FILE: &str = "claude_desktop_config.json";
@@ -78,22 +79,43 @@ pub struct ClaudeDesktopDefaultRoute {
     pub supports_1m: bool,
 }
 
+const SONNET_DEFAULT_ROUTE: ClaudeDesktopDefaultRoute = ClaudeDesktopDefaultRoute {
+    route_id: "claude-sonnet-5-5",
+    env_key: "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    supports_1m: true,
+};
+const OPUS_DEFAULT_ROUTE: ClaudeDesktopDefaultRoute = ClaudeDesktopDefaultRoute {
+    route_id: "claude-opus-5-5",
+    env_key: "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    supports_1m: true,
+};
+const HAIKU_DEFAULT_ROUTE: ClaudeDesktopDefaultRoute = ClaudeDesktopDefaultRoute {
+    route_id: "claude-haiku-4-5",
+    env_key: "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    supports_1m: true,
+};
+const FABLE_DEFAULT_ROUTE: ClaudeDesktopDefaultRoute = ClaudeDesktopDefaultRoute {
+    route_id: "claude-fable-5-1",
+    env_key: "ANTHROPIC_DEFAULT_FABLE_MODEL",
+    supports_1m: true,
+};
+
 pub const DEFAULT_PROXY_ROUTES: &[ClaudeDesktopDefaultRoute] = &[
-    ClaudeDesktopDefaultRoute {
-        route_id: "claude-sonnet-4-6",
-        env_key: "ANTHROPIC_DEFAULT_SONNET_MODEL",
-        supports_1m: true,
-    },
-    ClaudeDesktopDefaultRoute {
-        route_id: "claude-opus-4-7",
-        env_key: "ANTHROPIC_DEFAULT_OPUS_MODEL",
-        supports_1m: true,
-    },
-    ClaudeDesktopDefaultRoute {
-        route_id: "claude-haiku-4-5",
-        env_key: "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-        supports_1m: true,
-    },
+    SONNET_DEFAULT_ROUTE,
+    OPUS_DEFAULT_ROUTE,
+    HAIKU_DEFAULT_ROUTE,
+];
+const FABLE_PROXY_ROUTES: &[ClaudeDesktopDefaultRoute] = &[
+    FABLE_DEFAULT_ROUTE,
+    OPUS_DEFAULT_ROUTE,
+    SONNET_DEFAULT_ROUTE,
+    HAIKU_DEFAULT_ROUTE,
+];
+const FABLE_CATALOG_REPAIR_ROUTES: &[ClaudeDesktopDefaultRoute] = &[
+    SONNET_DEFAULT_ROUTE,
+    OPUS_DEFAULT_ROUTE,
+    HAIKU_DEFAULT_ROUTE,
+    FABLE_DEFAULT_ROUTE,
 ];
 
 #[derive(Debug, Clone)]
@@ -238,7 +260,138 @@ pub fn get_config_library_path() -> Result<PathBuf, AppError> {
 }
 
 pub fn default_proxy_routes() -> Vec<ClaudeDesktopDefaultRoute> {
-    DEFAULT_PROXY_ROUTES.to_vec()
+    let version = installed_claude_desktop_version();
+    default_proxy_routes_for_version(version.as_deref())
+}
+
+fn default_proxy_routes_for_version(version: Option<&str>) -> Vec<ClaudeDesktopDefaultRoute> {
+    if version.is_some_and(claude_desktop_version_supports_fable) {
+        FABLE_PROXY_ROUTES.to_vec()
+    } else {
+        DEFAULT_PROXY_ROUTES.to_vec()
+    }
+}
+
+fn claude_desktop_version_supports_fable(version: &str) -> bool {
+    parse_claude_desktop_version(version).is_some_and(|version| version >= (1, 12603, 1))
+}
+
+fn parse_claude_desktop_version(version: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = version.trim().split('.');
+    let parsed = (
+        parts.next()?.parse::<u64>().ok()?,
+        parts.next()?.parse::<u64>().ok()?,
+        parts.next()?.parse::<u64>().ok()?,
+    );
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(parsed)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn claude_desktop_version_from_info_plist(path: &Path) -> Option<String> {
+    let value = plist::Value::from_file(path).ok()?;
+    let dictionary = value.as_dictionary()?;
+    ["CFBundleShortVersionString", "CFBundleVersion"]
+        .into_iter()
+        .filter_map(|key| dictionary.get(key).and_then(plist::Value::as_string))
+        .map(str::trim)
+        .find(|version| !version.is_empty())
+        .map(str::to_string)
+}
+
+#[cfg(any(windows, test))]
+fn is_anthropic_claude_install_entry(display_name: &str, publisher: &str) -> bool {
+    let display_name = display_name.trim();
+    (display_name.eq_ignore_ascii_case("Claude")
+        || display_name.eq_ignore_ascii_case("Claude Desktop"))
+        && publisher.trim().to_ascii_lowercase().contains("anthropic")
+}
+
+#[cfg(target_os = "macos")]
+fn detect_installed_claude_desktop_version() -> Option<String> {
+    let candidates = [
+        PathBuf::from("/Applications/Claude.app/Contents/Info.plist"),
+        get_home_dir()
+            .join("Applications")
+            .join("Claude.app")
+            .join("Contents")
+            .join("Info.plist"),
+    ];
+
+    candidates
+        .into_iter()
+        .filter_map(|path| claude_desktop_version_from_info_plist(&path))
+        .filter_map(|version| {
+            parse_claude_desktop_version(&version).map(|parsed| (parsed, version))
+        })
+        .max_by_key(|(parsed, _)| *parsed)
+        .map(|(_, version)| version)
+}
+
+#[cfg(windows)]
+fn detect_installed_claude_desktop_version() -> Option<String> {
+    use winreg::enums::{
+        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
+    };
+    use winreg::RegKey;
+
+    const UNINSTALL_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    let mut newest = None;
+
+    for root_handle in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let root = RegKey::predef(root_handle);
+        for view in [0, KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            let Ok(uninstall) = root.open_subkey_with_flags(UNINSTALL_KEY, KEY_READ | view) else {
+                continue;
+            };
+            for entry_name in uninstall.enum_keys().filter_map(Result::ok) {
+                let Ok(entry) = uninstall.open_subkey_with_flags(entry_name, KEY_READ) else {
+                    continue;
+                };
+                let Ok(display_name) = entry.get_value::<String, _>("DisplayName") else {
+                    continue;
+                };
+                let Ok(publisher) = entry.get_value::<String, _>("Publisher") else {
+                    continue;
+                };
+                if !is_anthropic_claude_install_entry(&display_name, &publisher) {
+                    continue;
+                }
+                let Ok(version) = entry.get_value::<String, _>("DisplayVersion") else {
+                    continue;
+                };
+                let version = version.trim();
+                let Some(parsed) = parse_claude_desktop_version(version) else {
+                    continue;
+                };
+                if newest.as_ref().is_none_or(|(current, _)| parsed > *current) {
+                    newest = Some((parsed, version.to_string()));
+                }
+            }
+        }
+    }
+
+    newest.map(|(_, version)| version)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn detect_installed_claude_desktop_version() -> Option<String> {
+    None
+}
+
+fn installed_claude_desktop_version() -> Option<String> {
+    static VERSION: OnceLock<Option<String>> = OnceLock::new();
+    VERSION
+        .get_or_init(detect_installed_claude_desktop_version)
+        .clone()
+}
+
+fn installed_claude_desktop_supports_fable() -> bool {
+    installed_claude_desktop_version()
+        .as_deref()
+        .is_some_and(claude_desktop_version_supports_fable)
 }
 
 pub fn is_compatible_direct_provider(provider: &Provider) -> bool {
@@ -272,6 +425,11 @@ pub fn is_claude_safe_model_id(model: &str) -> bool {
         && !NON_ANTHROPIC_ROUTE_MARKERS
             .iter()
             .any(|marker| normalized.contains(marker))
+}
+
+fn is_claude_safe_model_id_for_fable_support(model: &str, supports_fable: bool) -> bool {
+    is_claude_safe_model_id(model)
+        && (supports_fable || claude_role_keyword(model) != Some("fable"))
 }
 
 fn inference_model_json(spec: &InferenceModelSpec) -> Value {
@@ -505,6 +663,16 @@ pub fn validate_provider(provider: &Provider) -> Result<(), AppError> {
 }
 
 fn direct_inference_model_specs(provider: &Provider) -> Result<Vec<InferenceModelSpec>, AppError> {
+    direct_inference_model_specs_for_fable_support(
+        provider,
+        installed_claude_desktop_supports_fable(),
+    )
+}
+
+fn direct_inference_model_specs_for_fable_support(
+    provider: &Provider,
+    supports_fable: bool,
+) -> Result<Vec<InferenceModelSpec>, AppError> {
     let Some(routes) = provider
         .meta
         .as_ref()
@@ -518,6 +686,9 @@ fn direct_inference_model_specs(provider: &Provider) -> Result<Vec<InferenceMode
         let supports_1m = route.supports_1m.unwrap_or(false);
         let route_id = route_id.trim();
         if route_id.is_empty() {
+            continue;
+        }
+        if !supports_fable && claude_role_keyword(route_id) == Some("fable") {
             continue;
         }
         if !is_claude_safe_model_id(route_id) {
@@ -555,6 +726,13 @@ fn direct_inference_model_specs(provider: &Provider) -> Result<Vec<InferenceMode
 }
 
 pub fn proxy_model_routes(provider: &Provider) -> Result<Vec<ResolvedModelRoute>, AppError> {
+    proxy_model_routes_for_fable_support(provider, installed_claude_desktop_supports_fable())
+}
+
+fn proxy_model_routes_for_fable_support(
+    provider: &Provider,
+    supports_fable: bool,
+) -> Result<Vec<ResolvedModelRoute>, AppError> {
     let routes = provider
         .meta
         .as_ref()
@@ -570,7 +748,7 @@ pub fn proxy_model_routes(provider: &Provider) -> Result<Vec<ResolvedModelRoute>
     let reserved_route_ids = routes
         .keys()
         .map(|route_id| route_id.trim())
-        .filter(|route_id| is_claude_safe_model_id(route_id))
+        .filter(|route_id| is_claude_safe_model_id_for_fable_support(route_id, supports_fable))
         .map(str::to_string)
         .collect::<std::collections::HashSet<_>>();
     let mut result = Vec::new();
@@ -583,10 +761,11 @@ pub fn proxy_model_routes(provider: &Provider) -> Result<Vec<ResolvedModelRoute>
         if route_id.is_empty() || upstream_model.is_empty() {
             continue;
         }
-        let repaired_route_id = if is_claude_safe_model_id(route_id) {
+        let route_is_safe = is_claude_safe_model_id_for_fable_support(route_id, supports_fable);
+        let repaired_route_id = if route_is_safe {
             route_id.to_string()
         } else {
-            next_catalog_safe_route_id(&result, &reserved_route_ids)
+            next_catalog_safe_route_id(&result, &reserved_route_ids, supports_fable)
         };
         result.push(ResolvedModelRoute {
             route_id: repaired_route_id,
@@ -597,9 +776,7 @@ pub fn proxy_model_routes(provider: &Provider) -> Result<Vec<ResolvedModelRoute>
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string)
-                .or_else(|| {
-                    (!is_claude_safe_model_id(route_id)).then(|| upstream_model.to_string())
-                }),
+                .or_else(|| (!route_is_safe).then(|| upstream_model.to_string())),
             supports_1m,
         });
     }
@@ -621,8 +798,14 @@ pub fn proxy_model_routes(provider: &Provider) -> Result<Vec<ResolvedModelRoute>
 fn next_catalog_safe_route_id(
     existing: &[ResolvedModelRoute],
     reserved: &std::collections::HashSet<String>,
+    supports_fable: bool,
 ) -> String {
-    if let Some(default_route) = DEFAULT_PROXY_ROUTES
+    let repair_routes = if supports_fable {
+        FABLE_CATALOG_REPAIR_ROUTES
+    } else {
+        DEFAULT_PROXY_ROUTES
+    };
+    if let Some(default_route) = repair_routes
         .iter()
         .map(|route| route.route_id)
         .find(|route_id| {
@@ -680,8 +863,20 @@ pub fn model_list_response(provider: &Provider) -> Result<Value, AppError> {
     }))
 }
 
-pub fn map_proxy_request_model(mut body: Value, provider: &Provider) -> Result<Value, AppError> {
-    let requested = body
+pub fn map_proxy_request_model(body: Value, provider: &Provider) -> Result<Value, AppError> {
+    map_proxy_request_model_for_fable_support(
+        body,
+        provider,
+        installed_claude_desktop_supports_fable(),
+    )
+}
+
+fn map_proxy_request_model_for_fable_support(
+    mut body: Value,
+    provider: &Provider,
+    supports_fable: bool,
+) -> Result<Value, AppError> {
+    let requested_raw = body
         .get("model")
         .and_then(Value::as_str)
         .map(str::trim)
@@ -694,19 +889,70 @@ pub fn map_proxy_request_model(mut body: Value, provider: &Provider) -> Result<V
                 "Claude Desktop request is missing the model field",
             )
         })?;
+    let requested = if claude_role_keyword(&requested_raw) == Some("fable") {
+        strip_one_m_suffix_for_route_lookup(&requested_raw)
+    } else {
+        requested_raw.as_str()
+    };
 
-    let routes = proxy_model_routes(provider)?;
-    let route = routes.iter().find(|r| r.route_id == requested);
-    let Some(route) = route else {
+    let routes = proxy_model_routes_for_fable_support(provider, supports_fable)?;
+    let upstream_model = routes
+        .iter()
+        .find(|route| route.route_id == requested)
+        .or_else(|| {
+            if !is_claude_safe_model_id_for_fable_support(requested, supports_fable)
+                || claude_role_keyword(requested) != Some("fable")
+            {
+                return None;
+            }
+
+            routes
+                .iter()
+                .find(|route| claude_role_keyword(&route.route_id) == Some("fable"))
+                .or_else(|| {
+                    routes
+                        .iter()
+                        .find(|route| claude_role_keyword(&route.route_id) == Some("opus"))
+                })
+        })
+        .map(|route| route.upstream_model.clone());
+    let Some(upstream_model) = upstream_model else {
         return Err(AppError::localized(
             "claude_desktop.provider.route_unknown",
-            format!("Claude Desktop 模型路由未配置: {requested}"),
-            format!("Claude Desktop model route is not configured: {requested}"),
+            format!("Claude Desktop 模型路由未配置: {requested_raw}"),
+            format!("Claude Desktop model route is not configured: {requested_raw}"),
         ));
     };
 
-    body["model"] = json!(route.upstream_model);
+    body["model"] = json!(upstream_model);
     Ok(body)
+}
+
+fn strip_one_m_suffix_for_route_lookup(model: &str) -> &str {
+    let trimmed = model.trim();
+    let marker = ONE_M_CONTEXT_MARKER.as_bytes();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= marker.len()
+        && bytes[bytes.len() - marker.len()..].eq_ignore_ascii_case(marker)
+    {
+        return trimmed[..trimmed.len() - marker.len()].trim_end();
+    }
+    trimmed
+}
+
+fn claude_role_keyword(model: &str) -> Option<&'static str> {
+    let normalized = model.to_ascii_lowercase();
+    if normalized.contains("opus") {
+        Some("opus")
+    } else if normalized.contains("haiku") {
+        Some("haiku")
+    } else if normalized.contains("fable") {
+        Some("fable")
+    } else if normalized.contains("sonnet") {
+        Some("sonnet")
+    } else {
+        None
+    }
 }
 
 pub fn proxy_gateway_base_url_from_db(db: &Database) -> Result<String, AppError> {
@@ -1129,6 +1375,93 @@ mod tests {
         Database::memory().expect("memory db")
     }
 
+    #[test]
+    fn claude_desktop_before_fable_release_keeps_original_default_routes() {
+        let routes = default_proxy_routes_for_version(Some("1.12603.0"));
+        let env_keys = routes.iter().map(|route| route.env_key).collect::<Vec<_>>();
+
+        assert_eq!(
+            env_keys,
+            vec![
+                "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            ]
+        );
+    }
+
+    #[test]
+    fn claude_desktop_fable_release_exposes_four_roles_in_ui_order() {
+        let routes = default_proxy_routes_for_version(Some("1.12603.1"));
+        let env_keys = routes.iter().map(|route| route.env_key).collect::<Vec<_>>();
+
+        assert_eq!(
+            env_keys,
+            vec![
+                "ANTHROPIC_DEFAULT_FABLE_MODEL",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            ]
+        );
+    }
+
+    #[test]
+    fn claude_desktop_newer_release_keeps_fable_enabled() {
+        let routes = default_proxy_routes_for_version(Some("1.12604.0"));
+
+        assert!(routes
+            .iter()
+            .any(|route| route.env_key == "ANTHROPIC_DEFAULT_FABLE_MODEL"));
+    }
+
+    #[test]
+    fn claude_desktop_unknown_versions_keep_original_default_routes() {
+        for version in [None, Some(""), Some("1.12603"), Some("not-a-version")] {
+            let routes = default_proxy_routes_for_version(version);
+            assert!(!routes
+                .iter()
+                .any(|route| route.env_key == "ANTHROPIC_DEFAULT_FABLE_MODEL"));
+        }
+    }
+
+    #[test]
+    fn claude_desktop_reads_version_from_bundle_metadata() {
+        let temp = TempDir::new().expect("temp dir");
+        let info_plist = temp.path().join("Info.plist");
+        fs::write(
+            &info_plist,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleShortVersionString</key><string>1.12603.1</string>
+</dict></plist>"#,
+        )
+        .expect("write plist");
+
+        assert_eq!(
+            claude_desktop_version_from_info_plist(&info_plist).as_deref(),
+            Some("1.12603.1")
+        );
+    }
+
+    #[test]
+    fn claude_desktop_windows_install_entry_requires_anthropic_desktop() {
+        assert!(is_anthropic_claude_install_entry(
+            "Claude Desktop",
+            "Anthropic PBC"
+        ));
+        assert!(is_anthropic_claude_install_entry("Claude", "Anthropic"));
+        assert!(!is_anthropic_claude_install_entry(
+            "Claude Desktop",
+            "Unrelated Publisher"
+        ));
+        assert!(!is_anthropic_claude_install_entry(
+            "Claude Code",
+            "Anthropic PBC"
+        ));
+    }
+
     fn direct_provider(id: &str) -> Provider {
         let mut provider = Provider::with_id(
             id.to_string(),
@@ -1167,7 +1500,7 @@ mod tests {
             claude_desktop_mode: Some(ClaudeDesktopMode::Proxy),
             api_format: Some("openai_chat".to_string()),
             claude_desktop_model_routes: std::collections::HashMap::from([(
-                "claude-sonnet-4-6".to_string(),
+                "claude-sonnet-5-5".to_string(),
                 ClaudeDesktopModelRoute {
                     model: "kimi-k2".to_string(),
                     label_override: Some("Kimi K2".to_string()),
@@ -1195,7 +1528,7 @@ mod tests {
             api_format: Some(api_format.to_string()),
             provider_type: Some(provider_type.to_string()),
             claude_desktop_model_routes: std::collections::HashMap::from([(
-                "claude-sonnet-4-6".to_string(),
+                "claude-sonnet-5-5".to_string(),
                 ClaudeDesktopModelRoute {
                     model: "gpt-5.4".to_string(),
                     label_override: Some("GPT-5.4".to_string()),
@@ -1213,9 +1546,9 @@ mod tests {
             claude_desktop_mode: Some(ClaudeDesktopMode::Direct),
             api_format: Some("anthropic".to_string()),
             claude_desktop_model_routes: std::collections::HashMap::from([(
-                "claude-sonnet-4-6".to_string(),
+                "claude-sonnet-5-5".to_string(),
                 ClaudeDesktopModelRoute {
-                    model: "claude-sonnet-4-6".to_string(),
+                    model: "claude-sonnet-5-5".to_string(),
                     label_override: None,
                     supports_1m: Some(true),
                 },
@@ -1274,7 +1607,7 @@ mod tests {
         );
         assert_eq!(
             profile["inferenceModels"],
-            json!([{ "name": "claude-sonnet-4-6", "supports1m": true }])
+            json!([{ "name": "claude-sonnet-5-5", "supports1m": true }])
         );
     }
 
@@ -1290,7 +1623,7 @@ mod tests {
         let profile: Value = read_json_file(&paths.profile_path).expect("read profile");
         assert_eq!(
             profile["inferenceGatewayBaseUrl"],
-            json!("http://127.0.0.1:15721/claude-desktop")
+            json!("http://127.0.0.1:15731/claude-desktop")
         );
         assert_eq!(profile["inferenceGatewayAuthScheme"], json!("bearer"));
         assert_ne!(profile["inferenceGatewayApiKey"], json!("test-token"));
@@ -1300,7 +1633,7 @@ mod tests {
             .starts_with("ccs-"));
         assert_eq!(
             profile["inferenceModels"],
-            json!([{ "name": "claude-sonnet-4-6", "labelOverride": "Kimi K2", "supports1m": true }])
+            json!([{ "name": "claude-sonnet-5-5", "labelOverride": "Kimi K2", "supports1m": true }])
         );
         assert!(!profile.to_string().contains("kimi-k2"));
     }
@@ -1322,11 +1655,11 @@ mod tests {
             let profile: Value = read_json_file(&paths.profile_path).expect("read profile");
             assert_eq!(
                 profile["inferenceGatewayBaseUrl"],
-                json!("http://127.0.0.1:15721/claude-desktop")
+                json!("http://127.0.0.1:15731/claude-desktop")
             );
             assert_eq!(
                 profile["inferenceModels"],
-                json!([{ "name": "claude-sonnet-4-6", "labelOverride": "GPT-5.4" }])
+                json!([{ "name": "claude-sonnet-5-5", "labelOverride": "GPT-5.4" }])
             );
         }
     }
@@ -1336,19 +1669,127 @@ mod tests {
         let provider = proxy_provider("proxy");
 
         let mapped = map_proxy_request_model(
-            json!({"model": "claude-sonnet-4-6", "messages": []}),
+            json!({"model": "claude-sonnet-5-5", "messages": []}),
             &provider,
         )
         .expect("map route");
         assert_eq!(mapped["model"], json!("kimi-k2"));
 
         let models = model_list_response(&provider).expect("model list");
-        assert_eq!(models["data"][0]["id"], json!("claude-sonnet-4-6"));
+        assert_eq!(models["data"][0]["id"], json!("claude-sonnet-5-5"));
         assert_eq!(models["data"][0]["supports1m"], json!(true));
 
-        let err = map_proxy_request_model(json!({"model": "claude-opus-4-7"}), &provider)
+        let err = map_proxy_request_model(json!({"model": "claude-opus-5-5"}), &provider)
             .expect_err("unknown route should fail");
-        assert!(err.to_string().contains("claude-opus-4-7"));
+        assert!(err.to_string().contains("claude-opus-5-5"));
+    }
+
+    #[test]
+    fn claude_desktop_proxy_maps_dated_and_one_m_fable_aliases() {
+        let mut provider = proxy_provider("proxy");
+        provider.meta = Some(ProviderMeta {
+            claude_desktop_mode: Some(ClaudeDesktopMode::Proxy),
+            api_format: Some("openai_chat".to_string()),
+            claude_desktop_model_routes: std::collections::HashMap::from([(
+                "claude-fable-5-1".to_string(),
+                ClaudeDesktopModelRoute {
+                    model: "upstream-fable".to_string(),
+                    label_override: Some("Fable".to_string()),
+                    supports_1m: Some(true),
+                },
+            )]),
+            ..Default::default()
+        });
+
+        for requested in ["claude-fable-5-1-1-20260609", "claude-fable-5-1[1M]"] {
+            let mapped = map_proxy_request_model_for_fable_support(
+                json!({"model": requested, "messages": []}),
+                &provider,
+                true,
+            )
+            .expect("Fable alias should map through its role route");
+            assert_eq!(mapped["model"], json!("upstream-fable"));
+        }
+    }
+
+    #[test]
+    fn unsupported_claude_desktop_projects_fable_to_an_original_role() {
+        let mut provider = proxy_provider("proxy");
+        provider.meta = Some(ProviderMeta {
+            claude_desktop_mode: Some(ClaudeDesktopMode::Proxy),
+            api_format: Some("openai_chat".to_string()),
+            claude_desktop_model_routes: std::collections::HashMap::from([(
+                "claude-fable-5-1".to_string(),
+                ClaudeDesktopModelRoute {
+                    model: "upstream-fable".to_string(),
+                    label_override: Some("Fable".to_string()),
+                    supports_1m: Some(true),
+                },
+            )]),
+            ..Default::default()
+        });
+
+        let routes = proxy_model_routes_for_fable_support(&provider, false)
+            .expect("unsupported Fable route should be repaired");
+
+        assert_eq!(routes[0].route_id, "claude-sonnet-5-5");
+        assert_eq!(routes[0].upstream_model, "upstream-fable");
+    }
+
+    #[test]
+    fn unsupported_direct_desktop_omits_fable_from_profile_models() {
+        let mut provider = direct_provider("direct");
+        provider.meta = Some(ProviderMeta {
+            claude_desktop_mode: Some(ClaudeDesktopMode::Direct),
+            claude_desktop_model_routes: std::collections::HashMap::from([
+                (
+                    "claude-fable-5-1".to_string(),
+                    ClaudeDesktopModelRoute {
+                        model: "claude-fable-5-1".to_string(),
+                        label_override: None,
+                        supports_1m: Some(true),
+                    },
+                ),
+                (
+                    "claude-sonnet-5-5".to_string(),
+                    ClaudeDesktopModelRoute {
+                        model: "claude-sonnet-5-5".to_string(),
+                        label_override: None,
+                        supports_1m: Some(true),
+                    },
+                ),
+            ]),
+            ..Default::default()
+        });
+
+        let specs = direct_inference_model_specs_for_fable_support(&provider, false)
+            .expect("original direct role should remain valid");
+
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].name, "claude-sonnet-5-5");
+    }
+
+    #[test]
+    fn supported_direct_desktop_includes_fable_in_profile_models() {
+        let mut provider = direct_provider("direct");
+        provider.meta = Some(ProviderMeta {
+            claude_desktop_mode: Some(ClaudeDesktopMode::Direct),
+            claude_desktop_model_routes: std::collections::HashMap::from([(
+                "claude-fable-5-1".to_string(),
+                ClaudeDesktopModelRoute {
+                    model: "claude-fable-5-1".to_string(),
+                    label_override: None,
+                    supports_1m: Some(true),
+                },
+            )]),
+            ..Default::default()
+        });
+
+        let specs = direct_inference_model_specs_for_fable_support(&provider, true)
+            .expect("supported Fable model should be valid");
+
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].name, "claude-fable-5-1");
     }
 
     #[test]
@@ -1367,9 +1808,9 @@ mod tests {
                     },
                 ),
                 (
-                    "claude-sonnet-4-6".to_string(),
+                    "claude-sonnet-5-5".to_string(),
                     ClaudeDesktopModelRoute {
-                        model: "claude-sonnet-4-6".to_string(),
+                        model: "claude-sonnet-5-5".to_string(),
                         label_override: None,
                         supports_1m: Some(false),
                     },
@@ -1384,12 +1825,12 @@ mod tests {
             .iter()
             .find(|route| route.upstream_model == "deepseek-v4-pro")
             .expect("repaired route");
-        assert_eq!(repaired.route_id, "claude-opus-4-7");
+        assert_eq!(repaired.route_id, "claude-opus-5-5");
         assert_eq!(repaired.label_override.as_deref(), Some("deepseek-v4-pro"));
         assert!(repaired.supports_1m);
 
         let mapped = map_proxy_request_model(
-            json!({"model": "claude-opus-4-7", "messages": []}),
+            json!({"model": "claude-opus-5-5", "messages": []}),
             &provider,
         )
         .expect("map repaired route");
@@ -1401,23 +1842,23 @@ mod tests {
         let provider = proxy_provider("proxy");
 
         let err = map_proxy_request_model(
-            json!({"model": "claude-sonnet-4-6 [1M]", "messages": []}),
+            json!({"model": "claude-sonnet-5-5 [1M]", "messages": []}),
             &provider,
         )
         .expect_err("1M suffix route should not be accepted");
-        assert!(err.to_string().contains("claude-sonnet-4-6 [1M]"));
+        assert!(err.to_string().contains("claude-sonnet-5-5 [1M]"));
     }
 
     #[test]
     fn claude_desktop_rejects_1m_suffix_as_model_id() {
-        assert!(!is_claude_safe_model_id("claude-sonnet-4-6 [1m]"));
-        assert!(!is_claude_safe_model_id("  claude-sonnet-4-6  [1M]  "));
+        assert!(!is_claude_safe_model_id("claude-sonnet-5-5 [1m]"));
+        assert!(!is_claude_safe_model_id("  claude-sonnet-5-5  [1M]  "));
         assert!(!is_claude_safe_model_id("claude-deepseek-v4-pro"));
         assert!(!is_claude_safe_model_id("claude-gpt-5-4"));
         assert!(!is_claude_safe_model_id("claude-"));
         assert!(!is_claude_safe_model_id("anthropic/claude-"));
         assert!(!is_claude_safe_model_id("sonnet-"));
-        assert!(is_claude_safe_model_id("  claude-sonnet-4-6  "));
+        assert!(is_claude_safe_model_id("  claude-sonnet-5-5  "));
     }
 
     #[test]

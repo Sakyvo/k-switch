@@ -15,10 +15,13 @@ import {
   type SkillBackupEntry,
   useDeleteSkillBackup,
   useInstalledSkills,
+  useDiscoveredSkillVariants,
+  useSkillRetargetStatus,
+  useDeleteSkillVariant,
+  useDistributeSkillVariant,
+  useRemoveSkillInstance,
   useSkillBackups,
   useRestoreSkillBackup,
-  useToggleSkillApp,
-  useUninstallSkill,
   useScanUnmanagedSkills,
   useImportSkillsFromApps,
   useInstallSkillsFromZip,
@@ -28,6 +31,11 @@ import {
   type SkillUpdateInfo,
 } from "@/hooks/useSkills";
 import type { AppId } from "@/lib/api/types";
+import {
+  mergeDiscoveredSkills,
+  type DiskSkillRow,
+} from "@/hooks/useSkills.helpers";
+import type { ConflictResolution, SkillLocationId } from "@/lib/api/skills";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { settingsApi, skillsApi } from "@/lib/api";
 import { toast } from "sonner";
@@ -80,15 +88,28 @@ const UnifiedSkillsPanel = React.forwardRef<
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
 
-  const { data: skills, isLoading } = useInstalledSkills();
+  const { data: installedSkills, isLoading: isLoadingInstalled } =
+    useInstalledSkills();
+  const { data: skillVariants, isLoading: isDiscovering } =
+    useDiscoveredSkillVariants();
+  const { data: retargetStatus, refetch: retryRetarget } =
+    useSkillRetargetStatus();
+  const isLoading = isLoadingInstalled || isDiscovering;
+
+  // 磁盘是内容真相来源；数据库只补充来源、仓库等辅助元数据
+  const skills = useMemo(
+    () => mergeDiscoveredSkills(skillVariants ?? [], installedSkills),
+    [skillVariants, installedSkills],
+  );
   const {
     data: skillBackups = [],
     refetch: refetchSkillBackups,
     isFetching: isFetchingSkillBackups,
   } = useSkillBackups();
   const deleteBackupMutation = useDeleteSkillBackup();
-  const toggleAppMutation = useToggleSkillApp();
-  const uninstallMutation = useUninstallSkill();
+  const distributeMutation = useDistributeSkillVariant();
+  const removeInstanceMutation = useRemoveSkillInstance();
+  const deleteVariantMutation = useDeleteSkillVariant();
   const restoreBackupMutation = useRestoreSkillBackup();
   const { data: unmanagedSkills, refetch: scanUnmanaged } =
     useScanUnmanagedSkills();
@@ -121,8 +142,8 @@ const UnifiedSkillsPanel = React.forwardRef<
       opencode: 0,
       openclaw: 0,
       hermes: 0,
+      pi: 0,
     };
-    if (!skills) return counts;
     skills.forEach((skill) => {
       for (const app of SKILLS_APP_IDS) {
         if (skill.apps[app]) counts[app]++;
@@ -131,15 +152,76 @@ const UnifiedSkillsPanel = React.forwardRef<
     return counts;
   }, [skills]);
 
+  /** 关闭开关只移除该位置的实例；打开开关是一次显式分发 */
   const handleToggleApp = async (id: string, app: AppId, enabled: boolean) => {
-    try {
-      await toggleAppMutation.mutateAsync({ id, app, enabled });
-    } catch (error) {
-      toast.error(t("common.error"), { description: String(error) });
+    const row = skills.find((skill) => skill.id === id);
+    if (!row) return;
+    // Claude Desktop 不参与 Skill 的发现与分发
+    if (app === "claude-desktop" || app === "openclaw") return;
+    const location = app as SkillLocationId;
+
+    if (!enabled) {
+      const instance = row.instances.find((item) => item.location === location);
+      if (!instance) return;
+      try {
+        await removeInstanceMutation.mutateAsync(instance.path);
+      } catch (error) {
+        toast.error(t("common.error"), { description: String(error) });
+      }
+      return;
     }
+
+    const source = row.instances[0];
+    if (!source) return;
+
+    // 目标位置已有同名但内容不同的项 → 先让用户逐目标决定
+    const conflict = skills.some(
+      (other) =>
+        other.contentHash !== row.contentHash &&
+        other.instances.some(
+          (item) =>
+            item.location === location && item.directory === source.directory,
+        ),
+    );
+
+    const distribute = async (resolution: ConflictResolution) => {
+      try {
+        await distributeMutation.mutateAsync({
+          contentHash: row.contentHash,
+          source: source.path,
+          targets: [{ location, resolution }],
+          mode: "copy",
+        });
+        setConfirmDialog(null);
+      } catch (error) {
+        toast.error(t("common.error"), { description: String(error) });
+      }
+    };
+
+    if (conflict) {
+      setConfirmDialog({
+        isOpen: true,
+        title: t("skills.distributeConflictTitle", {
+          defaultValue: "目标已存在同名但内容不同的 Skill",
+        }),
+        message: t("skills.distributeConflictMessage", {
+          defaultValue:
+            "{{name}} 在目标应用中已存在且内容不同。继续将用来源覆盖目标，覆盖前会先备份。",
+          name: row.name,
+        }),
+        confirmText: t("skills.distributeOverwrite", {
+          defaultValue: "用来源覆盖",
+        }),
+        variant: "destructive",
+        onConfirm: () => void distribute("overwriteWithSource"),
+      });
+      return;
+    }
+
+    await distribute("keepDestination");
   };
 
-  const handleUninstall = (skill: InstalledSkill) => {
+  const handleUninstall = (skill: DiskSkillRow) => {
     setConfirmDialog({
       isOpen: true,
       title: t("skills.uninstall"),
@@ -152,14 +234,15 @@ const UnifiedSkillsPanel = React.forwardRef<
             skill.directory.toLowerCase();
           const skillKey = `${installName}:${skill.repoOwner?.toLowerCase() || ""}:${skill.repoName?.toLowerCase() || ""}`;
 
-          const result = await uninstallMutation.mutateAsync({
-            id: skill.id,
-            skillKey,
+          void skillKey;
+          const result = await deleteVariantMutation.mutateAsync({
+            contentHash: skill.contentHash,
+            paths: skill.paths,
           });
           setConfirmDialog(null);
           toast.success(t("skills.uninstallSuccess", { name: skill.name }), {
-            description: result.backupPath
-              ? t("skills.backup.location", { path: result.backupPath })
+            description: result.backupDir
+              ? t("skills.backup.location", { path: result.backupDir })
               : undefined,
             closeButton: true,
           });
@@ -346,6 +429,30 @@ const UnifiedSkillsPanel = React.forwardRef<
 
   return (
     <div className="px-6 flex flex-col flex-1 min-h-0 overflow-hidden">
+      {retargetStatus && retargetStatus.failed.length > 0 && (
+        <div
+          className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-kaiser-500/30 bg-kaiser-500/10 px-3 py-2 text-sm"
+          role="status"
+        >
+          <span
+            className="text-kaiser-700 dark:text-kaiser-400"
+            title={retargetStatus.failed.join("\n")}
+          >
+            {t("skills.stillDependsOnExternalMaster", {
+              defaultValue: "有 {{count}} 项仍依赖外部母本",
+              count: retargetStatus.failed.length,
+            })}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void retryRetarget()}
+          >
+            {t("skills.retryRetarget", { defaultValue: "重试接管" })}
+          </Button>
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <AppCountBar
           totalLabel={t("skills.installed", { count: skills?.length || 0 })}
@@ -478,7 +585,7 @@ const UnifiedSkillsPanel = React.forwardRef<
 UnifiedSkillsPanel.displayName = "UnifiedSkillsPanel";
 
 interface InstalledSkillListItemProps {
-  skill: InstalledSkill;
+  skill: DiskSkillRow;
   hasUpdate?: boolean;
   isUpdating?: boolean;
   onToggleApp: (id: string, app: AppId, enabled: boolean) => void;
@@ -530,13 +637,23 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
               <ExternalLink size={12} />
             </button>
           )}
+          {skill.hasDirectoryDifference && (
+            <span
+              className="text-xs text-kaiser-600 dark:text-kaiser-500 flex-shrink-0"
+              title={skill.paths.join("\n")}
+            >
+              {t("skills.directoryDifference", {
+                defaultValue: "目录不同",
+              })}
+            </span>
+          )}
           <span className="text-xs text-muted-foreground/50 flex-shrink-0">
             {sourceLabel}
           </span>
           {hasUpdate && (
             <Badge
               variant="outline"
-              className="shrink-0 text-[10px] px-1.5 py-0 h-4 border-amber-500 text-amber-600 dark:text-amber-400"
+              className="shrink-0 text-[10px] px-1.5 py-0 h-4 border-kaiser-500 text-kaiser-600 dark:text-kaiser-400"
             >
               {t("skills.updateAvailable")}
             </Badge>
@@ -567,7 +684,7 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7 hover:text-blue-500 hover:bg-blue-100 dark:hover:text-blue-400 dark:hover:bg-blue-500/10"
+            className="h-7 w-7 hover:text-primary hover:bg-primary/10"
             onClick={onUpdate}
             disabled={isUpdating}
             title={t("skills.update")}

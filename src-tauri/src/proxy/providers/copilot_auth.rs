@@ -46,6 +46,10 @@ fn default_github_domain() -> String {
     DEFAULT_GITHUB_DOMAIN.to_string()
 }
 
+fn safe_legacy_migration_error(_error: &CopilotAuthError) -> String {
+    "legacy-copilot-auth-migration-failed".to_string()
+}
+
 /// GitHub 设备码 URL
 fn github_device_code_url(domain: &str) -> String {
     format!("https://{domain}/login/device/code")
@@ -341,6 +345,9 @@ pub struct GitHubAccount {
     /// GitHub 域名（github.com 或 GHES 域名）
     #[serde(default = "default_github_domain")]
     pub github_domain: String,
+    /// Refresh 失败后保留账号，但要求用户重新登录。
+    #[serde(default)]
+    pub needs_relogin: bool,
 }
 
 impl From<&GitHubAccountData> for GitHubAccount {
@@ -351,6 +358,7 @@ impl From<&GitHubAccountData> for GitHubAccount {
             avatar_url: data.user.avatar_url.clone(),
             authenticated_at: data.authenticated_at,
             github_domain: data.github_domain.clone(),
+            needs_relogin: data.needs_relogin,
         }
     }
 }
@@ -364,6 +372,9 @@ pub struct CopilotAuthStatus {
     pub default_account_id: Option<String>,
     /// 旧认证数据迁移失败时的状态消息（用于前端提示）
     pub migration_error: Option<String>,
+    /// 从官方实例迁入时记录来源，仅用于独立演进提示。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migration_origin: Option<String>,
     /// 是否已认证（向后兼容：有任意账号即为 true）
     pub authenticated: bool,
     /// GitHub 用户名（向后兼容：第一个账号的用户名）
@@ -387,6 +398,8 @@ struct GitHubAccountData {
     /// GitHub 域名（github.com 或 GHES 域名）
     #[serde(default = "default_github_domain")]
     pub github_domain: String,
+    #[serde(default, alias = "needsRelogin")]
+    pub needs_relogin: bool,
 }
 
 /// 持久化存储结构（v3 多账号 + 默认账号格式）
@@ -406,6 +419,13 @@ struct CopilotAuthStore {
     github_token: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     authenticated_at: Option<i64>,
+    #[serde(
+        default,
+        rename = "migrationOrigin",
+        alias = "migration_origin",
+        skip_serializing_if = "Option::is_none"
+    )]
+    migration_origin: Option<String>,
 }
 
 /// Copilot 认证管理器（支持多账号）
@@ -426,12 +446,15 @@ pub struct CopilotAuthManager {
     endpoint_locks: Arc<RwLock<HashMap<String, Arc<Mutex<()>>>>>,
     /// HTTP 客户端
     http_client: Client,
+    copilot_token_url_override: Option<String>,
     /// 存储路径
     storage_path: PathBuf,
     /// 待迁移的旧格式 token
     pending_migration: Arc<RwLock<Option<String>>>,
     /// 旧认证数据迁移失败时的状态消息
     migration_error: Arc<RwLock<Option<String>>>,
+    /// OAuth 存储的迁移来源（不参与网络请求）。
+    migration_origin: Arc<RwLock<Option<String>>>,
 }
 
 impl CopilotAuthManager {
@@ -448,9 +471,11 @@ impl CopilotAuthManager {
             api_endpoints: Arc::new(RwLock::new(HashMap::new())),
             endpoint_locks: Arc::new(RwLock::new(HashMap::new())),
             http_client: Client::new(),
+            copilot_token_url_override: None,
             storage_path,
             pending_migration: Arc::new(RwLock::new(None)),
             migration_error: Arc::new(RwLock::new(None)),
+            migration_origin: Arc::new(RwLock::new(None)),
         };
 
         // 尝试从磁盘加载（同步，不发起网络请求）
@@ -539,6 +564,7 @@ impl CopilotAuthManager {
             user: user.clone(),
             authenticated_at: now,
             github_domain: github_domain.clone(),
+            needs_relogin: false,
         };
 
         let account = GitHubAccount {
@@ -547,6 +573,7 @@ impl CopilotAuthManager {
             avatar_url: user.avatar_url.clone(),
             authenticated_at: now,
             github_domain,
+            needs_relogin: false,
         };
 
         {
@@ -770,8 +797,14 @@ impl CopilotAuthManager {
         };
 
         // 刷新 Copilot token
-        self.fetch_copilot_token_with_github_token(&github_token, account_id, &domain)
-            .await?;
+        if let Err(error) = self
+            .fetch_copilot_token_with_github_token(&github_token, account_id, &domain)
+            .await
+        {
+            self.set_account_needs_relogin(account_id, true).await;
+            return Err(error);
+        }
+        self.set_account_needs_relogin(account_id, false).await;
 
         // 返回新 token
         let tokens = self.copilot_tokens.read().await;
@@ -1100,6 +1133,7 @@ impl CopilotAuthManager {
         let default_account_id = self.resolve_default_account_id().await;
         let copilot_tokens = self.copilot_tokens.read().await.clone();
         let migration_error = self.migration_error.read().await.clone();
+        let migration_origin = self.migration_origin.read().await.clone();
 
         let account_list = Self::sorted_accounts(&accounts, default_account_id.as_deref());
         let authenticated = !account_list.is_empty();
@@ -1119,6 +1153,7 @@ impl CopilotAuthManager {
             accounts: account_list,
             default_account_id,
             migration_error,
+            migration_origin,
             authenticated,
             username,
             expires_at,
@@ -1145,6 +1180,10 @@ impl CopilotAuthManager {
             default_account_id.take();
         }
         self.set_migration_error(None).await;
+        {
+            let mut migration_origin = self.migration_origin.write().await;
+            *migration_origin = None;
+        }
         {
             let mut tokens = self.copilot_tokens.write().await;
             tokens.clear();
@@ -1251,6 +1290,26 @@ impl CopilotAuthManager {
         *migration_error = message;
     }
 
+    async fn set_account_needs_relogin(&self, account_id: &str, value: bool) {
+        let changed = {
+            let mut accounts = self.accounts.write().await;
+            let Some(account) = accounts.get_mut(account_id) else {
+                return;
+            };
+            if account.needs_relogin == value {
+                false
+            } else {
+                account.needs_relogin = value;
+                true
+            }
+        };
+        if changed {
+            if let Err(error) = self.save_to_disk().await {
+                log::warn!("[CopilotAuth] Failed to persist account re-login state: {error}");
+            }
+        }
+    }
+
     fn write_store_atomic(&self, content: &str) -> Result<(), CopilotAuthError> {
         if let Some(parent) = self.storage_path.parent() {
             fs::create_dir_all(parent)?;
@@ -1345,9 +1404,14 @@ impl CopilotAuthManager {
     ) -> Result<(), CopilotAuthError> {
         log::debug!("[CopilotAuth] 获取账号 {account_id} 的 Copilot Token (domain: {domain})");
 
+        let token_url = self
+            .copilot_token_url_override
+            .clone()
+            .unwrap_or_else(|| copilot_token_url(domain));
+
         let response = self
             .http_client
-            .get(copilot_token_url(domain))
+            .get(token_url)
             .header("Authorization", format!("token {github_token}"))
             .header("User-Agent", COPILOT_USER_AGENT)
             .header("Editor-Version", COPILOT_EDITOR_VERSION)
@@ -1405,6 +1469,10 @@ impl CopilotAuthManager {
         let store: CopilotAuthStore = serde_json::from_str(&content)
             .map_err(|e| CopilotAuthError::ParseError(e.to_string()))?;
 
+        if let Ok(mut migration_origin) = self.migration_origin.try_write() {
+            *migration_origin = store.migration_origin.clone();
+        }
+
         if store.version >= 2 {
             // v2 多账号格式
             if let Ok(mut accounts) = self.accounts.try_write() {
@@ -1457,7 +1525,8 @@ impl CopilotAuthManager {
                         )
                         .await
                     {
-                        log::warn!("[CopilotAuth] 迁移时验证 Copilot 订阅失败: {e}");
+                        let _ = e;
+                        log::warn!("[CopilotAuth] Legacy subscription validation failed");
                     }
 
                     // 添加账号
@@ -1472,11 +1541,9 @@ impl CopilotAuthManager {
                     log::info!("[CopilotAuth] 旧格式迁移完成");
                 }
                 Err(e) => {
-                    self.set_migration_error(Some(format!(
-                        "Legacy Copilot auth migration failed: {e}"
-                    )))
-                    .await;
-                    log::warn!("[CopilotAuth] 迁移失败，旧 token 可能已失效: {e}");
+                    self.set_migration_error(Some(safe_legacy_migration_error(&e)))
+                        .await;
+                    log::warn!("[CopilotAuth] Legacy authentication migration failed");
                 }
             }
 
@@ -1494,6 +1561,7 @@ impl CopilotAuthManager {
     async fn save_to_disk(&self) -> Result<(), CopilotAuthError> {
         let accounts = self.accounts.read().await.clone();
         let default_account_id = self.resolve_default_account_id().await;
+        let migration_origin = self.migration_origin.read().await.clone();
 
         let store = CopilotAuthStore {
             version: 3,
@@ -1501,6 +1569,7 @@ impl CopilotAuthManager {
             default_account_id,
             github_token: None,
             authenticated_at: None,
+            migration_origin,
         };
 
         let content = serde_json::to_string_pretty(&store)
@@ -1520,7 +1589,18 @@ impl CopilotAuthManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{http::StatusCode, Router};
     use tempfile::tempdir;
+
+    async fn spawn_unauthorized_server() -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().fallback(|| async { StatusCode::UNAUTHORIZED });
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        (format!("http://{address}/copilot/token"), server)
+    }
 
     #[test]
     fn test_copilot_token_expiry() {
@@ -1557,9 +1637,11 @@ mod tests {
                 avatar_url: Some("https://example.com/avatar.png".to_string()),
                 authenticated_at: 1234567890,
                 github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                needs_relogin: false,
             }],
             default_account_id: Some("12345".to_string()),
             migration_error: None,
+            migration_origin: None,
             authenticated: true,
             username: Some("testuser".to_string()),
             expires_at: Some(1234567890),
@@ -1591,6 +1673,7 @@ mod tests {
                 },
                 authenticated_at: 1700000000,
                 github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                needs_relogin: false,
             },
         );
         accounts.insert(
@@ -1604,6 +1687,7 @@ mod tests {
                 },
                 authenticated_at: 1700000001,
                 github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                needs_relogin: false,
             },
         );
 
@@ -1613,6 +1697,7 @@ mod tests {
             default_account_id: Some("67890".to_string()),
             github_token: None,
             authenticated_at: None,
+            migration_origin: None,
         };
 
         let json = serde_json::to_string_pretty(&store).unwrap();
@@ -1625,6 +1710,173 @@ mod tests {
         assert!(parsed.accounts.contains_key("67890"));
         assert_eq!(parsed.accounts["12345"].user.login, "alice");
         assert_eq!(parsed.accounts["67890"].user.login, "bob");
+    }
+
+    #[tokio::test]
+    async fn migrated_store_exposes_and_persists_account_relogin_state() {
+        let temp_dir = tempdir().unwrap();
+        let path = temp_dir.path().to_path_buf();
+        let accounts = HashMap::from([
+            (
+                "12345".to_string(),
+                GitHubAccountData {
+                    github_token: "GITHUB_SENTINEL_A".to_string(),
+                    user: GitHubUser {
+                        login: "alice".to_string(),
+                        id: 12345,
+                        avatar_url: None,
+                    },
+                    authenticated_at: 1,
+                    github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                    needs_relogin: false,
+                },
+            ),
+            (
+                "67890".to_string(),
+                GitHubAccountData {
+                    github_token: "GITHUB_SENTINEL_B".to_string(),
+                    user: GitHubUser {
+                        login: "bob".to_string(),
+                        id: 67890,
+                        avatar_url: None,
+                    },
+                    authenticated_at: 2,
+                    github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                    needs_relogin: false,
+                },
+            ),
+        ]);
+        let store = CopilotAuthStore {
+            version: 3,
+            accounts,
+            default_account_id: Some("67890".to_string()),
+            github_token: None,
+            authenticated_at: None,
+            migration_origin: Some("official-cc-switch".to_string()),
+        };
+        std::fs::write(
+            path.join("copilot_auth.json"),
+            serde_json::to_vec_pretty(&store).unwrap(),
+        )
+        .unwrap();
+
+        let manager = CopilotAuthManager::new(path.clone());
+        let initial = manager.get_status().await;
+        assert_eq!(
+            initial.migration_origin.as_deref(),
+            Some("official-cc-switch")
+        );
+        assert!(initial
+            .accounts
+            .iter()
+            .all(|account| !account.needs_relogin));
+
+        manager.set_account_needs_relogin("12345", true).await;
+        drop(manager);
+
+        let reloaded = CopilotAuthManager::new(path);
+        let status = reloaded.get_status().await;
+        assert!(
+            status
+                .accounts
+                .iter()
+                .find(|account| account.id == "12345")
+                .unwrap()
+                .needs_relogin
+        );
+        assert!(
+            !status
+                .accounts
+                .iter()
+                .find(|account| account.id == "67890")
+                .unwrap()
+                .needs_relogin
+        );
+
+        reloaded.clear_auth().await.unwrap();
+        assert!(reloaded.get_status().await.migration_origin.is_none());
+    }
+
+    #[tokio::test]
+    async fn refresh_failure_marks_only_target_account_and_keeps_all_accounts() {
+        let (token_url, server) = spawn_unauthorized_server().await;
+        let temp_dir = tempdir().unwrap();
+        let path = temp_dir.path().to_path_buf();
+        let mut manager = CopilotAuthManager::new(path.clone());
+        manager.copilot_token_url_override = Some(token_url);
+
+        manager
+            .add_account_internal(
+                "GITHUB_SENTINEL_A".to_string(),
+                GitHubUser {
+                    login: "alice".to_string(),
+                    id: 12345,
+                    avatar_url: None,
+                },
+                DEFAULT_GITHUB_DOMAIN.to_string(),
+            )
+            .await
+            .unwrap();
+        manager
+            .add_account_internal(
+                "GITHUB_SENTINEL_B".to_string(),
+                GitHubUser {
+                    login: "bob".to_string(),
+                    id: 67890,
+                    avatar_url: None,
+                },
+                DEFAULT_GITHUB_DOMAIN.to_string(),
+            )
+            .await
+            .unwrap();
+
+        let error = manager
+            .get_valid_token_for_account("12345")
+            .await
+            .unwrap_err();
+        assert!(matches!(error, CopilotAuthError::GitHubTokenInvalid));
+
+        let status = manager.get_status().await;
+        assert_eq!(status.accounts.len(), 2);
+        assert!(
+            status
+                .accounts
+                .iter()
+                .find(|account| account.id == "12345")
+                .unwrap()
+                .needs_relogin
+        );
+        assert!(
+            !status
+                .accounts
+                .iter()
+                .find(|account| account.id == "67890")
+                .unwrap()
+                .needs_relogin
+        );
+
+        drop(manager);
+        let reloaded = CopilotAuthManager::new(path);
+        let reloaded_status = reloaded.get_status().await;
+        assert_eq!(reloaded_status.accounts.len(), 2);
+        assert!(
+            reloaded_status
+                .accounts
+                .iter()
+                .find(|account| account.id == "12345")
+                .unwrap()
+                .needs_relogin
+        );
+        assert!(
+            !reloaded_status
+                .accounts
+                .iter()
+                .find(|account| account.id == "67890")
+                .unwrap()
+                .needs_relogin
+        );
+
+        server.abort();
     }
 
     #[test]
@@ -1642,6 +1894,16 @@ mod tests {
     }
 
     #[test]
+    fn legacy_migration_error_is_generic() {
+        let message = safe_legacy_migration_error(&CopilotAuthError::ParseError(
+            "SENTINEL_LEGACY_OAUTH_SECRET".to_string(),
+        ));
+
+        assert_eq!(message, "legacy-copilot-auth-migration-failed");
+        assert!(!message.contains("SENTINEL_LEGACY_OAUTH_SECRET"));
+    }
+
+    #[test]
     fn test_github_account_from_data() {
         let data = GitHubAccountData {
             github_token: "gho_test".to_string(),
@@ -1652,6 +1914,7 @@ mod tests {
             },
             authenticated_at: 1700000000,
             github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+            needs_relogin: false,
         };
 
         let account = GitHubAccount::from(&data);
@@ -1678,6 +1941,7 @@ mod tests {
                 },
                 authenticated_at: 1700000000,
                 github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                needs_relogin: false,
             },
         );
         accounts.insert(
@@ -1691,6 +1955,7 @@ mod tests {
                 },
                 authenticated_at: 1700000001,
                 github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                needs_relogin: false,
             },
         );
 
@@ -1722,6 +1987,7 @@ mod tests {
                     },
                     authenticated_at: 1700000000,
                     github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                    needs_relogin: false,
                 },
             );
         }
@@ -1807,6 +2073,7 @@ mod tests {
                     },
                     authenticated_at: 1700000000,
                     github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                    needs_relogin: false,
                 },
             );
         }
@@ -1842,6 +2109,7 @@ mod tests {
                     },
                     authenticated_at: 1700000000,
                     github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                    needs_relogin: false,
                 },
             );
         }
@@ -1925,6 +2193,7 @@ mod tests {
                     },
                     authenticated_at: 1700000000,
                     github_domain: DEFAULT_GITHUB_DOMAIN.to_string(),
+                    needs_relogin: false,
                 },
             );
         }
@@ -2086,6 +2355,7 @@ mod tests {
             },
             authenticated_at: 1700000000,
             github_domain: "company.ghe.com".to_string(),
+            needs_relogin: false,
         };
 
         let account = GitHubAccount::from(&data);

@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   useAllMcpServers,
-  useToggleMcpApp,
-  useDeleteMcpServer,
+  useToggleMcpInstance,
   useImportMcpFromApps,
+  useDiscoveredMcpVariants,
+  useDeleteMcpVariant,
 } from "@/hooks/useMcp";
-import type { McpServer } from "@/types";
+import { mergeDiscoveredMcp, type DiskMcpRow } from "@/hooks/useMcp.helpers";
 import type { AppId } from "@/lib/api/types";
+import type { McpServer } from "@/types";
 import McpFormModal from "./McpFormModal";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Edit3, Trash2, ExternalLink } from "lucide-react";
@@ -45,15 +47,19 @@ const UnifiedMcpPanel = React.forwardRef<
     onConfirm: () => void;
   } | null>(null);
 
-  const { data: serversMap, isLoading } = useAllMcpServers();
-  const toggleAppMutation = useToggleMcpApp();
-  const deleteServerMutation = useDeleteMcpServer();
+  const { data: serversMap, isLoading: isLoadingServers } = useAllMcpServers();
+  const { data: mcpVariants, isLoading: isDiscovering } =
+    useDiscoveredMcpVariants();
+  const isLoading = isLoadingServers || isDiscovering;
+  const toggleInstanceMutation = useToggleMcpInstance();
+  const deleteVariantMutation = useDeleteMcpVariant();
   const importMutation = useImportMcpFromApps();
 
-  const serverEntries = useMemo((): Array<[string, McpServer]> => {
-    if (!serversMap) return [];
-    return Object.entries(serversMap);
-  }, [serversMap]);
+  // 磁盘是内容真相来源；数据库只补充描述、标签等辅助元数据
+  const serverEntries = useMemo(
+    () => mergeDiscoveredMcp(mcpVariants ?? [], serversMap),
+    [mcpVariants, serversMap],
+  );
 
   const enabledCounts = useMemo(() => {
     const counts = {
@@ -64,6 +70,7 @@ const UnifiedMcpPanel = React.forwardRef<
       opencode: 0,
       openclaw: 0,
       hermes: 0,
+      pi: 0,
     };
     serverEntries.forEach(([_, server]) => {
       for (const app of MCP_APP_IDS) {
@@ -73,13 +80,21 @@ const UnifiedMcpPanel = React.forwardRef<
     return counts;
   }, [serverEntries]);
 
+  // ADR-0013：行操作以磁盘发现项为身份——应用图标启停直接落到该应用配置
   const handleToggleApp = async (
     serverId: string,
     app: AppId,
     enabled: boolean,
   ) => {
+    const row = serverEntries.find(([entryId]) => entryId === serverId)?.[1];
+    if (!row) return;
     try {
-      await toggleAppMutation.mutateAsync({ serverId, app, enabled });
+      await toggleInstanceMutation.mutateAsync({
+        app,
+        name: row.name,
+        enabled,
+        spec: row.server as Record<string, unknown>,
+      });
     } catch (error) {
       toast.error(t("common.error"), { description: String(error) });
     }
@@ -118,13 +133,22 @@ const UnifiedMcpPanel = React.forwardRef<
   }));
 
   const handleDelete = (id: string) => {
+    const row = serverEntries.find(([entryId]) => entryId === id)?.[1];
     setConfirmDialog({
       isOpen: true,
       title: t("mcp.unifiedPanel.deleteServer"),
       message: t("mcp.unifiedPanel.deleteConfirm", { id }),
       onConfirm: async () => {
         try {
-          await deleteServerMutation.mutateAsync(id);
+          if (!row) throw new Error("row not found");
+          await deleteVariantMutation.mutateAsync({
+            name: row.name,
+            contentHash: row.contentHash,
+            expected: row.configPaths.map(
+              (path, index) =>
+                [row.instanceApps[index], path] as [AppId, string],
+            ),
+          });
           setConfirmDialog(null);
           toast.success(t("common.success"), { closeButton: true });
         } catch (error) {
@@ -183,21 +207,45 @@ const UnifiedMcpPanel = React.forwardRef<
         )}
       </div>
 
-      {isFormOpen && (
-        <McpFormModal
-          editingId={editingId || undefined}
-          initialData={
-            editingId && serversMap ? serversMap[editingId] : undefined
-          }
-          existingIds={serversMap ? Object.keys(serversMap) : []}
-          defaultFormat="json"
-          onSave={async () => {
-            setIsFormOpen(false);
-            setEditingId(null);
-          }}
-          onClose={handleCloseForm}
-        />
-      )}
+      {isFormOpen &&
+        (() => {
+          // ADR-0013：磁盘行以变体名与内容预填，不再查数据库/空表单/怪 id
+          const row = editingId
+            ? serverEntries.find(([entryId]) => entryId === editingId)?.[1]
+            : undefined;
+          const formEditingId = row ? row.name : editingId || undefined;
+          const initialData = row
+            ? ({
+                id: row.name,
+                name: row.name,
+                server: row.server,
+                apps: row.apps,
+                description: row.description,
+                homepage: row.homepage,
+                docs: row.docs,
+                tags: row.tags,
+              } as McpServer)
+            : editingId && serversMap
+              ? serversMap[editingId]
+              : undefined;
+          return (
+            <McpFormModal
+              editingId={formEditingId}
+              initialData={initialData}
+              previousInstanceApps={row?.instanceApps}
+              existingIds={[
+                ...Object.keys(serversMap || {}),
+                ...serverEntries.map(([, entry]) => entry.name),
+              ]}
+              defaultFormat="json"
+              onSave={async () => {
+                setIsFormOpen(false);
+                setEditingId(null);
+              }}
+              onClose={handleCloseForm}
+            />
+          );
+        })()}
 
       {confirmDialog && (
         <ConfirmDialog
@@ -216,7 +264,7 @@ UnifiedMcpPanel.displayName = "UnifiedMcpPanel";
 
 interface UnifiedMcpListItemProps {
   id: string;
-  server: McpServer;
+  server: DiskMcpRow;
   onToggleApp: (serverId: string, app: AppId, enabled: boolean) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
@@ -254,7 +302,10 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
     <ListItemRow isLast={isLast}>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="font-medium text-sm text-foreground truncate">
+          <span
+            className="font-medium text-sm text-foreground truncate"
+            title={server.configPaths.join("\n")}
+          >
             {name}
           </span>
           {docsUrl && (

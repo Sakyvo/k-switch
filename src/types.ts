@@ -1,7 +1,7 @@
 export type ProviderCategory =
   | "official" // 官方
   | "cn_official" // 开源官方（原"国产官方"）
-  | "cloud_provider" // 云服务商（AWS Bedrock 等）
+  | "cloud_provider" // 云供应商（AWS Bedrock 等）
   | "aggregator" // 聚合网站
   | "third_party" // 第三方供应商
   | "custom" // 自定义
@@ -18,14 +18,11 @@ export interface Provider {
   createdAt?: number; // 添加时间戳（毫秒）
   sortIndex?: number; // 排序索引（用于自定义拖拽排序）
   // 备注信息
-  notes?: string;
   // 新增：是否为商业合作伙伴
   isPartner?: boolean;
   // 可选：供应商元数据（仅存于 ~/.cc-switch/config.json，不写入 live 配置）
   meta?: ProviderMeta;
-  // 图标配置
-  icon?: string; // 图标名称（如 "openai", "anthropic"）
-  iconColor?: string; // 图标颜色（Hex 格式，如 "#00A67E"）
+
   // 是否加入故障转移队列
   inFailoverQueue?: boolean;
 }
@@ -33,6 +30,25 @@ export interface Provider {
 export interface AppConfig {
   providers: Record<string, Provider>;
   current: string;
+}
+
+export interface CommonConfigProfile {
+  id: string;
+  appType: string;
+  name: string;
+  content: string;
+  isDefault: boolean;
+  /** 档案类型：global（全局通用）或 provider（供应商通用，仅 Codex） */
+  kind: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NewProviderCommonConfigPolicy {
+  enabled: boolean;
+  claudeProfileId: string;
+  codexProfileId: string;
+  geminiProfileId: string;
 }
 
 // 自定义端点配置
@@ -49,15 +65,14 @@ export interface EndpointCandidate {
   isCustom?: boolean;
 }
 
-import type { TemplateType } from "./config/constants";
-
+// 存量 dormant：meta.usage_script 字段在上述 ProviderMeta 中保留（ADR 0010），不提供新建助手。
 // 用量查询脚本配置
 export interface UsageScript {
   enabled: boolean; // 是否启用用量查询
   language: "javascript"; // 脚本语言
   code: string; // 脚本代码（JSON 格式配置）
   timeout?: number; // 超时时间（秒，默认 10）
-  templateType?: TemplateType; // 模板类型（用于后端判断验证规则）
+  templateType?: string; // 模板类型（休眠字段，不再使用）
   apiKey?: string; // 用量查询专用的 API Key（通用模板使用）
   baseUrl?: string; // 用量查询专用的 Base URL（通用和 NewAPI 模板使用）
   accessToken?: string; // 访问令牌（NewAPI 模板使用）
@@ -72,20 +87,6 @@ export interface UsageScript {
     headers?: Record<string, string>; // 请求头
     body?: any; // 请求体
   };
-}
-
-const DEFAULT_USAGE_SCRIPT: UsageScript = {
-  enabled: false,
-  language: "javascript",
-  code: "",
-  timeout: 10,
-  autoQueryInterval: 5,
-};
-
-export function createUsageScript(
-  overrides?: Partial<UsageScript>,
-): UsageScript {
-  return { ...DEFAULT_USAGE_SCRIPT, ...overrides };
 }
 
 // 单个套餐用量数据
@@ -107,11 +108,11 @@ export interface UsageResult {
   error?: string;
 }
 
-// 供应商单独的模型测试配置
+// 供应商模型测试目标与单独请求参数
 export interface ProviderTestConfig {
-  // 是否启用单独配置（false 时使用全局配置）
+  // 是否启用单独的超时、提示词、阈值和重试参数
   enabled: boolean;
-  // 测试用的模型名称（覆盖全局配置）
+  // 模型测试目标（非空时覆盖应用全局目标）
   testModel?: string;
   // 超时时间（秒）
   timeoutSecs?: number;
@@ -121,6 +122,11 @@ export interface ProviderTestConfig {
   degradedThresholdMs?: number;
   // 最大重试次数
   maxRetries?: number;
+}
+
+export interface CodexMenuMapping {
+  displayName: string;
+  model: string;
 }
 
 export type AuthBindingSource = "provider_config" | "managed_account";
@@ -143,6 +149,9 @@ export interface ProviderMeta {
   custom_endpoints?: Record<string, CustomEndpoint>;
   // 是否在切换/同步到 live 时应用通用配置片段
   commonConfigEnabled?: boolean;
+  commonConfigProfileId?: string;
+  /** 供应商通用配置档案 ID（第二槽位，仅 Codex） */
+  providerCommonConfigProfileId?: string;
   // Claude Desktop 3P 配置写入模式
   claudeDesktopMode?: "direct" | "proxy";
   // Claude Desktop 本地路由模式：Claude-safe route -> upstream model
@@ -158,9 +167,7 @@ export interface ProviderMeta {
   // 供应商单独的模型测试配置
   testConfig?: ProviderTestConfig;
   // 供应商成本倍率
-  costMultiplier?: string;
   // 供应商计费模式来源
-  pricingModelSource?: string;
   // Claude API 格式（仅 Claude 供应商使用）
   // - "anthropic": 原生 Anthropic Messages API 格式，直接透传
   // - "openai_chat": OpenAI Chat Completions 格式，需要格式转换
@@ -185,13 +192,14 @@ export interface ProviderMeta {
   providerType?: string;
   // GitHub Copilot 关联账号 ID（旧字段，保留兼容读取）
   githubAccountId?: string;
+  // 迁移后需要用户补充 API 凭据
+  needsCredential?: boolean;
 }
 
 // Skill 同步方式
 export type SkillSyncMethod = "auto" | "symlink" | "copy";
 
 // Skill 存储位置
-export type SkillStorageLocation = "cc_switch" | "unified";
 
 // Claude API 格式类型
 // - "anthropic": 原生 Anthropic Messages API 格式，直接透传
@@ -216,6 +224,7 @@ export interface VisibleApps {
   opencode: boolean;
   openclaw: boolean;
   hermes: boolean;
+  pi: boolean;
 }
 
 // WebDAV 同步状态
@@ -258,18 +267,24 @@ export interface RemoteSnapshotInfo {
 
 // 应用设置类型（用于设置对话框与 Tauri API）
 // 存储在本地 ~/.cc-switch/settings.json，不随数据库同步
+export type TerminalProtocol = "cmd" | "powershell" | "windowsTerminal";
+
 export interface Settings {
   // ===== 设备级 UI 设置 =====
   // 是否在系统托盘（macOS 菜单栏）显示图标
   showInTray: boolean;
+  // 左键单击托盘图标时是否显示快捷菜单
+  trayMenuOnLeftClick?: boolean;
+  // 全局页面过渡动画开关（103）：关闭时页面进入/退出即时显示
+  pageAnimations?: boolean;
+  // 188：页面动画速度倍率（0=等同关闭，0.33–10.00，保留两位小数）
+  pageAnimationSpeed?: number;
+  // pi 模型画像目录自动检查更新（ADR 0015，默认开启）
+  piProfilesAutoUpdate?: boolean;
   // 点击关闭按钮时是否最小化到托盘而不是关闭应用
   minimizeToTrayOnClose: boolean;
   // 是否启用应用级窗口控制按钮（最小化/最大化/关闭）
   useAppWindowControls?: boolean;
-  // 启用 Claude 插件联动（写入 ~/.claude/config.json 的 primaryApiKey）
-  enableClaudePluginIntegration?: boolean;
-  // 跳过 Claude Code 初次安装确认（写入 ~/.claude.json 的 hasCompletedOnboarding）
-  skipClaudeOnboarding?: boolean;
   // 是否开机自启
   launchOnStartup?: boolean;
   // 静默启动（程序启动时不显示主窗口）
@@ -292,11 +307,14 @@ export interface Settings {
   autoSyncConfirmed?: boolean;
   // User has confirmed the common config first-run notice
   commonConfigConfirmed?: boolean;
+  // 「磁盘配置已被外部修改,已按磁盘版本刷新」提示是否弹出（默认关闭）
   // 首选语言（可选，默认中文）
   language?: "en" | "zh" | "ja";
 
-  // 主页面显示的应用（默认全部显示）
+  // 主页面显示的应用(默认全部显示)
   visibleApps?: VisibleApps;
+  // 「主页面显示」的自定义顺序(未设置时用默认规范顺序 APP_ORDER)
+  appOrder?: import("@/lib/api").AppId[];
 
   // ===== 设备级目录覆盖 =====
   // 覆盖 Claude Code 配置目录（可选）
@@ -326,7 +344,6 @@ export interface Settings {
   // Skill 同步方式：auto（默认，优先 symlink）、symlink、copy
   skillSyncMethod?: SkillSyncMethod;
   // Skill 存储位置：cc_switch（默认）或 unified（~/.agents/skills/）
-  skillStorageLocation?: SkillStorageLocation;
 
   // ===== WebDAV v2 同步设置 =====
   webdavSync?: WebDavSyncSettings;
@@ -343,6 +360,11 @@ export interface Settings {
   // Windows: "cmd" | "powershell" | "wt"
   // Linux: "gnome-terminal" | "konsole" | "xfce4-terminal" | "alacritty" | "kitty" | "ghostty"
   preferredTerminal?: string;
+  // Windows 自定义终端可执行文件路径（可选）。设置后覆盖 preferredTerminal，
+  // 配合 customTerminalProtocol 决定启动方式。
+  customTerminalExe?: string;
+  // 自定义终端的启动协议："cmd" | "powershell" | "windowsTerminal"
+  customTerminalProtocol?: TerminalProtocol;
 }
 
 export interface SessionMeta {
@@ -357,10 +379,32 @@ export interface SessionMeta {
   resumeCommand?: string;
 }
 
+export type SessionBlock =
+  | { type: "text"; text: string }
+  | { type: "toolCall"; id: string; name: string; target?: string }
+  | {
+      type: "toolResult";
+      callId?: string;
+      name?: string;
+      text: string;
+      failed: boolean;
+    }
+  | {
+      type: "image";
+      path?: string;
+      label?: string;
+      mediaType?: string;
+    }
+  | { type: "command"; label: string; output?: string };
+
 export interface SessionMessage {
   role: string;
   content: string;
   ts?: number;
+  /** 上下文注入（AGENTS.md、environment_context、Skill 定义…） */
+  injected?: boolean;
+  /** 结构化内容；为空时按 content 降级 */
+  blocks?: SessionBlock[];
 }
 
 // MCP 服务器连接参数（宽松：允许扩展字段）
@@ -388,6 +432,7 @@ export interface McpApps {
   opencode: boolean;
   openclaw: boolean;
   hermes: boolean;
+  pi: boolean;
 }
 
 // MCP 服务器条目（v3.7.0 统一结构）
@@ -469,9 +514,6 @@ export interface UniversalProvider {
   apiKey: string;
   models: UniversalProviderModels;
   websiteUrl?: string;
-  notes?: string;
-  icon?: string;
-  iconColor?: string;
   meta?: ProviderMeta;
   createdAt?: number;
   sortIndex?: number;

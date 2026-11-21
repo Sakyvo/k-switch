@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "CC Switch",
+    "title": "K Switch",
     "description": "Claude Code / Codex / Gemini CLI 全方位辅助工具"
   },
   "common": {
@@ -40,12 +40,16 @@
     "deleting": "删除中...",
     "auto": "自动",
     "enabled": "已开启",
-    "notSet": "未设置"
+    "notSet": "未设置",
+    "duplicate": "复制",
+    "searchModels": "搜索模型 ID",
+    "selectModelNoMatch": "没有匹配的模型",
+    "selectModelTitle": "选择模型"
   },
   "firstRunNotice": {
-    "title": "欢迎使用 CC Switch",
-    "bodyDefault": "CC Switch 可以帮你在 Claude Code / Codex / Gemini CLI 的多个供应商之间一键切换。如果你之前已经配置过这些工具，CC Switch 会自动把现有设置保存为名为 “default” 的供应商，保证你的配置不会丢失。",
-    "bodyOfficial": "列表里还预置了 “官方（Official）” 供应商，随时点一下即可切回官方默认配置。切换前 CC Switch 会自动把当前配置备份回 default，可以放心来回切。CC Switch 就是这样工作的 😊",
+    "title": "欢迎使用 K Switch",
+    "bodyDefault": "K Switch 可以帮你在 Claude Code / Codex / Gemini CLI 的多个供应商之间一键切换。如果你之前已经配置过这些工具，K Switch 会自动把现有设置保存为名为 “default” 的供应商，保证你的配置不会丢失。",
+    "bodyOfficial": "列表里还预置了 “官方（Official）” 供应商，随时点一下即可切回官方默认配置。切换前 K Switch 会自动把当前配置备份回 default，可以放心来回切。K Switch 就是这样工作的 😊",
     "confirm": "我知道了"
   },
   "apiKeyInput": {
@@ -65,6 +69,42 @@
     "guideReassurance": "放心：您的原始配置已保存在默认供应商中，不会丢失。",
     "emptyTitle": "还没有通用配置片段",
     "emptyHint": "点击下方「从编辑内容提取」按钮，从当前配置中提取可复用的部分"
+  },
+  "commonConfigProfiles": {
+    "profileLabel": "通用配置档案",
+    "providerProfileLabel": "供应商配置档案",
+    "none": "不使用档案",
+    "noneHint": "不使用通用配置档案；仅写入该供应商自己的配置内容。",
+    "appliedHint": "保存供应商后，此档案会与供应商基础配置合并。",
+    "manage": "管理档案",
+    "title": "{{app}} 通用配置档案",
+    "name": "档案名称",
+    "content": "档案内容",
+    "claudeFormatHint": "按 JSON 填写；保存后合并进 settings.json。",
+    "codexFormatHint": "按 TOML 填写；保存后追加到 config.toml 末尾。",
+    "create": "新建档案",
+    "saveProfile": "保存档案",
+    "delete": "删除档案",
+    "extract": "从磁盘提取",
+    "apply": "应用到磁盘",
+    "kindGlobal": "全局",
+    "kindProvider": "供应商",
+    "loadFailed": "读取通用配置档案失败：{{error}}",
+    "saveFailed": "保存通用配置档案失败：{{error}}",
+    "createFailed": "新建通用配置档案失败：{{error}}",
+    "deleteTitle": "删除通用配置档案",
+    "deleteMessage": "确定删除档案「{{name}}」吗？",
+    "deleteFailed": "删除通用配置档案失败：{{error}}",
+    "applyFailed": "应用通用配置档案失败：{{error}}",
+    "extractFailed": "从磁盘提取失败：{{error}}",
+    "dirtyTitle": "放弃未保存的更改？",
+    "dirtyMessage": "档案有未保存的修改，离开将丢失这些修改。",
+    "discard": "放弃更改",
+    "continueEditing": "继续编辑",
+    "saved": "档案已保存",
+    "created": "档案已新建",
+    "deleted": "档案已删除",
+    "applied": "已应用到磁盘"
   },
   "claudeConfig": {
     "configLabel": "Claude Code 配置 (JSON) *",
@@ -110,6 +150,8 @@
     "enable": "启用",
     "inUse": "使用中",
     "blockedByProxy": "已拦截",
+    "editProviderNamed": "编辑 {{app}} 供应商",
+    "addProviderNamed": "新增 {{app}} 供应商",
     "editProvider": "编辑供应商",
     "editProviderHint": "更新配置后将立即应用到当前供应商。",
     "deleteProvider": "删除供应商",
@@ -171,7 +213,8 @@
         "oauthHint": "Google 官方使用 OAuth 个人认证，无需填写 API Key。首次使用时会自动打开浏览器进行登录。",
         "apiKeyPlaceholder": "请输入 Gemini API Key"
       }
-    }
+    },
+    "confirmDuplicate": "确定要复制供应商 {{name}} 吗？"
   },
   "claudeCode": {
     "needsRouting": "需要路由",
@@ -189,7 +232,7 @@
     "modelMappingOffHint": "如果您的供应商提供的不是原生 Claude 系列模型，请打开此开关。",
     "modelMappingOnHint": "Claude Desktop 目前对模型 ID 进行了限制，如果您的供应商提供的模型不是 Claude 系列模型，则需要打开本开关，并在使用过程中保持本地路由开启。",
     "routeMapTitle": "模型映射",
-    "routeMapHint": "选择模型角色后，CC Switch 会自动生成 Claude Desktop 兼容路由；菜单显示名可以写 DeepSeek、Kimi 等品牌模型，实际请求模型按右侧填写内容发送。",
+    "routeMapHint": "选择模型角色后，K Switch 会自动生成 Claude Desktop 兼容路由；菜单显示名可以写 DeepSeek、Kimi 等品牌模型，实际请求模型按右侧填写内容发送。",
     "routeModelLabel": "模型角色",
     "routeRoleSonnet": "Sonnet",
     "routeRoleOpus": "Opus",
@@ -225,7 +268,7 @@
     "providerDeleted": "供应商删除成功",
     "switchSuccess": "切换成功！",
     "claudeDesktopRestartRequired": "切换成功，重启 Claude Desktop 后生效",
-    "claudeDesktopProxyRestartRequired": "切换成功，请保持 CC Switch 运行，并重启 Claude Desktop 后生效",
+    "claudeDesktopProxyRestartRequired": "切换成功，请保持 K Switch 运行，并重启 Claude Desktop 后生效",
     "addToConfigSuccess": "已添加到配置",
     "removeFromConfigSuccess": "已从配置移除",
     "switchFailedTitle": "切换失败",
@@ -266,7 +309,7 @@
     "deleteProvider": "删除供应商",
     "deleteProviderMessage": "确定要删除供应商 \"{{name}}\" 吗？此操作无法撤销。",
     "removeProvider": "移除供应商",
-    "removeProviderMessage": "确定要从配置中移除供应商 \"{{name}}\" 吗？\n\n移除后该供应商将不再生效，但配置数据会保留在 CC Switch 中，您可以随时重新添加。",
+    "removeProviderMessage": "确定要从配置中移除供应商 \"{{name}}\" 吗？\n\n移除后该供应商将不再生效，但配置数据会保留在 K Switch 中，您可以随时重新添加。",
     "proxy": {
       "title": "启用本地路由服务",
       "message": "本地路由是一项高级功能，启用前请确保您已了解其工作原理。\n\n建议先查阅相关文档或咨询您的供应商，以获取正确的配置方式。",
@@ -341,7 +384,7 @@
       },
       "globalProxy": {
         "title": "全局出站代理",
-        "description": "配置 CC Switch 访问外部 API 时使用的代理"
+        "description": "配置 K Switch 访问外部 API 时使用的代理"
       },
       "data": {
         "title": "数据管理",
@@ -411,7 +454,7 @@
     "themeDark": "深色",
     "themeSystem": "跟随系统",
     "importExport": "SQL 导入导出",
-    "importExportHint": "导入/导出数据库 SQL 备份（仅支持导入由 CC Switch 导出的备份），便于备份或迁移。",
+    "importExportHint": "导入/导出数据库 SQL 备份（仅支持导入由 K Switch 导出的备份），便于备份或迁移。",
     "exportConfig": "导出 SQL 备份",
     "selectConfigFile": "选择 SQL 文件",
     "noFileSelected": "尚未选择配置文件。",
@@ -501,7 +544,7 @@
         "synologyHint": "请先在群晖「套件中心」安装并启用 WebDAV Server 套件。",
         "custom": "自定义"
       },
-      "remoteRootDefault": "默认: cc-switch-sync",
+      "remoteRootDefault": "默认: k-switch-sync",
       "profileDefault": "默认: default",
       "saveAndTestSuccess": "配置已保存，连接正常",
       "saveAndTestFailed": "配置已保存，但连接测试失败：{{error}}",
@@ -547,7 +590,7 @@
     "windowBehavior": "窗口行为",
     "windowBehaviorHint": "配置窗口最小化与 Claude 插件联动策略。",
     "launchOnStartup": "开机自启",
-    "launchOnStartupDescription": "随系统启动自动运行 CC Switch",
+    "launchOnStartupDescription": "随系统启动自动运行 K Switch",
     "silentStartup": "静默启动",
     "silentStartupDescription": "程序启动时不显示主窗口，仅在系统托盘运行",
     "autoLaunchFailed": "设置开机自启失败",
@@ -569,10 +612,10 @@
     },
     "skillStorage": {
       "title": "Skills 存储位置",
-      "description": "选择 CC Switch 存放 Skills 主副本的目录",
-      "ccSwitch": "CC Switch",
+      "description": "选择 K Switch 存放 Skills 主副本的目录",
+      "ccSwitch": "K Switch",
       "unified": "~/.agents/skills",
-      "ccSwitchHint": "技能存储在 ~/.cc-switch/skills/，由 CC Switch 统一管理并同步到各应用。",
+      "ccSwitchHint": "技能存储在 ~/.k-switch/skills/，由 K Switch 统一管理并同步到各应用。",
       "unifiedHint": "技能存储在 ~/.agents/skills/，遵循 Agent Skills 开放标准。兼容的工具（Claude Code、Codex、Gemini CLI 等）可直接发现此目录中的技能。",
       "confirmTitle": "迁移技能存储",
       "confirmMessage": "将移动 {{count}} 个技能到新位置，是否继续？",
@@ -618,9 +661,9 @@
     },
     "configDirectoryOverride": "配置目录覆盖（高级）",
     "configDirectoryDescription": "在 WSL 等环境使用 Claude Code 或 Codex 的时候，可手动指定为 WSL 里的配置目录，供应商数据与主环境保持一致。",
-    "appConfigDir": "CC Switch 配置目录",
-    "appConfigDirDescription": "自定义 CC Switch 的配置存储位置（指定到云同步文件夹即可云同步配置）",
-    "browsePlaceholderApp": "例如：C:\\Users\\Administrator\\.cc-switch",
+    "appConfigDir": "K Switch 配置目录",
+    "appConfigDirDescription": "自定义 K Switch 的配置存储位置（指定到云同步文件夹即可云同步配置）",
+    "browsePlaceholderApp": "例如：C:\\Users\\Administrator\\.k-switch",
     "claudeConfigDir": "Claude Code 配置目录",
     "claudeConfigDirDescription": "覆盖 Claude 配置目录 (settings.json)，同时会在同级存放 Claude MCP 的 claude.json。",
     "codexConfigDir": "Codex 配置目录",
@@ -674,7 +717,7 @@
     "importFailedError": "导入配置失败：{{message}}",
     "exportFailedError": "导出配置失败:",
     "restartRequired": "需要重启应用",
-    "restartRequiredMessage": "修改 CC Switch 配置目录后需要重启应用才能生效，是否立即重启？",
+    "restartRequiredMessage": "修改 K Switch 配置目录后需要重启应用才能生效，是否立即重启？",
     "restartNow": "立即重启",
     "restartLater": "稍后重启",
     "restartFailed": "应用重启失败，请手动关闭后重新打开。",
@@ -708,7 +751,57 @@
       "defaultCostMultiplierRequired": "默认倍率不能为空",
       "defaultCostMultiplierInvalid": "默认倍率格式不正确"
     },
-    "saveFailedGeneric": "保存失败，请重试"
+    "saveFailedGeneric": "保存失败，请重试",
+    "pageAnimations": "页面动画",
+    "pageAnimationsDescription": "开启页面切换动画",
+    "pageAnimationSpeed": "动画速率",
+    "pageAnimationSpeedValue": "速率值",
+    "pageAnimationSpeedOff": "0.00 = off",
+    "trayMenuOnLeftClick": "左键打开主窗口",
+    "trayMenuOnLeftClickDescription": "开启后左键点击托盘图标直接打开主窗口；关闭则左键显示菜单",
+    "aboutLite": {
+      "appConfigPath": "K Switch 配置文件",
+      "attribution": "归属",
+      "attributionHint": "本应用基于上游 CC Switch（MIT 许可证）二次开发，保留全部原始版权声明。",
+      "buildInformation": "构建信息",
+      "copyPath": "复制路径",
+      "copyright": "© farion1231 与 CC Switch 贡献者（MIT）；K Switch 分支在此基础上继续开发",
+      "dataDir": "数据目录",
+      "dataDirFallback": "数据目录已回退（{{reason}}）",
+      "environmentDiagnostics": "环境诊断",
+      "environmentDiagnosticsHint": "检测各模型 CLI 的安装环境与版本",
+      "latestVersion": "最新版本",
+      "license": "许可证",
+      "liteVersion": "K Switch 版本",
+      "localPaths": "本地路径",
+      "localPathsHint": "各应用配置文件在磁盘上的实际位置",
+      "pathCopied": "已复制路径",
+      "pathCopyFailed": "复制失败",
+      "piProfiles": "pi 模型默认填入表",
+      "piProfilesAutoUpdate": "自动检查更新",
+      "piProfilesAutoUpdateHint": "每天检查一次，也可随时手动检查；关闭后仍可手动检查。",
+      "piProfilesContextWindow": "上下文窗口",
+      "piProfilesEntries": "条目数",
+      "piProfilesHint": "人工精选的模型差量表（pi-model-profiles.md），「添加模型」按关键词预填；未列出的模型使用通用兜底值。",
+      "piProfilesInput": "输入",
+      "piProfilesKeyword": "关键词",
+      "piProfilesLastFetched": "上次更新",
+      "piProfilesMaxTokens": "最大输出",
+      "piProfilesNever": "从未",
+      "piProfilesOpen": "查看 pi 模型默认填入表",
+      "piProfilesRefresh": "检查更新",
+      "piProfilesRefreshFailed": "检查失败，沿用本地版本",
+      "piProfilesRestoreBuiltin": "恢复内置版本",
+      "piProfilesRestoreHint": "删除本机缓存并回到内置版本，同时关闭自动检查。",
+      "piProfilesSourceBuiltin": "内置版本",
+      "piProfilesSourceRemote": "远端版本",
+      "piProfilesTextOnly": "仅文本",
+      "piProfilesThinking": "thinking 映射",
+      "summary": "K Switch 是 CC Switch 的独立发行版，以官方 CC Switch 3.15.0 为基线重构发布。",
+      "upstreamBase": "上游基线",
+      "upstreamRepository": "上游仓库",
+      "windowsDiagnosticsDisabled": "Windows 版本下环境诊断默认关闭"
+    }
   },
   "apps": {
     "claude": "Claude",
@@ -719,7 +812,8 @@
     "gemini": "Gemini",
     "opencode": "OpenCode",
     "openclaw": "OpenClaw",
-    "hermes": "Hermes"
+    "hermes": "Hermes",
+    "pi": "pi"
   },
   "sessionManager": {
     "title": "会话管理",
@@ -818,7 +912,7 @@
     "supplierNamePlaceholder": "例如：Anthropic 官方",
     "websiteUrl": "官网地址",
     "websiteUrlPlaceholder": "https://example.com（可选）",
-    "apiEndpoint": "请求地址",
+    "apiEndpoint": "base url",
     "apiEndpointPlaceholder": "https://your-api-endpoint.com",
     "codexApiEndpointPlaceholder": "https://your-api-endpoint.com/v1",
     "manageAndTest": "管理与测速",
@@ -835,30 +929,30 @@
     "officialHint": "💡 官方供应商使用浏览器登录，无需配置 API Key",
     "getApiKey": "获取 API Key",
     "partnerPromotion": {
-      "packycode": "PackyCode 是 CC Switch 的官方合作伙伴，使用此链接注册并在充值时填写 \"cc-switch\" 优惠码，可以享受9折优惠",
-      "patewayai": "PatewayAI 为 CC Switch 的用户提供了特别福利，通过此链接注册可以获得3美元额度。",
-      "claudeapi": "ClaudeAPI 为 CC Switch 的用户提供了特别福利，通过此链接注册可以领取测试额度。",
+      "packycode": "PackyCode 是 K Switch 的官方合作伙伴，使用此链接注册并在充值时填写 \"cc-switch\" 优惠码，可以享受9折优惠",
+      "patewayai": "PatewayAI 为 K Switch 的用户提供了特别福利，通过此链接注册可以获得3美元额度。",
+      "claudeapi": "ClaudeAPI 为 K Switch 的用户提供了特别福利，通过此链接注册可以领取测试额度。",
       "claudecn": "ClaudeCN 是一家实体企业运营的企业级AI中转平台，支持企业采购流程，可对公打款、签约，服务合规有保障。",
-      "runapi": "RunAPI 为 CC Switch 的用户提供了特别福利，通过此链接注册并联系客服可领取 ¥14 免费额度。",
+      "runapi": "RunAPI 为 K Switch 的用户提供了特别福利，通过此链接注册并联系客服可领取 ¥14 免费额度。",
       "minimax_cn": "MiniMax Coding Plan 特惠，Starter 套餐 9.9 元起",
       "minimax_en": "MiniMax Coding Plan 黑五特惠，Starter 套餐现仅 $2/月（2折优惠！）",
       "dmxapi": "Claude Code 专属模型 3.4 折优惠进行中！",
-      "cubence": "Cubence 是 CC Switch 的官方合作伙伴，使用此链接注册并在充值时填写 \"CCSWITCH\" 优惠码，每次充值均可享受9折优惠",
-      "aigocode": "AIGoCode 是 CC Switch 的官方合作伙伴，使用此链接注册首次充值时可以获得10%额度奖励！",
-      "rightcode": "RightCode 是 CC Switch 的官方合作伙伴，使用此链接注册每次充值均可赠送5%额外额度！",
-      "aicodemirror": "AICodeMirror 是 CC Switch 的官方合作伙伴，使用此链接注册可享受8折优惠！",
-      "aicoding": "AI Coding 为 CC Switch 的用户提供了特殊优惠，首次充值可以享受 9 折优惠！",
-      "crazyrouter": "CrazyRouter 为 CC Switch 的用户提供了特殊优惠，首次充值赠予 30% 额外额度！",
-      "sssaicode": "SSAI Code 为 CC Switch 的用户提供了特殊优惠，每次充值赠予额外 $10 额度！",
-      "siliconflow": "硅基流动是 CC Switch 的官方合作伙伴",
-      "ucloud": "优云智算为CC Switch 的用户提供了特殊优惠，通过此链接注册，可以获得五元平台体验金！",
-      "micu": "Micu 是 CC Switch 的官方合作伙伴",
+      "cubence": "Cubence 是 K Switch 的官方合作伙伴，使用此链接注册并在充值时填写 \"CCSWITCH\" 优惠码，每次充值均可享受9折优惠",
+      "aigocode": "AIGoCode 是 K Switch 的官方合作伙伴，使用此链接注册首次充值时可以获得10%额度奖励！",
+      "rightcode": "RightCode 是 K Switch 的官方合作伙伴，使用此链接注册每次充值均可赠送5%额外额度！",
+      "aicodemirror": "AICodeMirror 是 K Switch 的官方合作伙伴，使用此链接注册可享受8折优惠！",
+      "aicoding": "AI Coding 为 K Switch 的用户提供了特殊优惠，首次充值可以享受 9 折优惠！",
+      "crazyrouter": "CrazyRouter 为 K Switch 的用户提供了特殊优惠，首次充值赠予 30% 额外额度！",
+      "sssaicode": "SSAI Code 为 K Switch 的用户提供了特殊优惠，每次充值赠予额外 $10 额度！",
+      "siliconflow": "硅基流动是 K Switch 的官方合作伙伴",
+      "ucloud": "优云智算为K Switch 的用户提供了特殊优惠，通过此链接注册，可以获得五元平台体验金！",
+      "micu": "Micu 是 K Switch 的官方合作伙伴",
       "ctok": "官网加入CTok社群，订阅套餐。",
-      "lionccapi": "LionCCAPI 为 CC Switch 的用户提供了特别福利，注册后添加客服微信HSQBJ088888888，发暗号cc-switch备注即可送10美金额度！",
-      "shengsuanyun": "胜算云为 CC Switch 的用户提供了特别福利，使用此链接注册的新用户可获 10 元模力及首充 10% 赠送！",
-      "lemondata": "Lemon Code 为 CC Switch 的用户提供了特别优惠。使用此链接注册可以获得1美元免费额度。",
-      "doubaoseed": "豆包大模型为 CC Switch 的用户提供了专属福利：通过此链接注册即可获取豆包全系列文本模型 50万tokens推理额度以及Seedance2.0的500万tokens免费额度",
-      "volcengine_agentplan": "火山方舟 Agent Plan 为 CC Switch 的用户提供了专属福利：通过此链接订阅方舟AgentPlan，新客户首月40元起。",
+      "lionccapi": "LionCCAPI 为 K Switch 的用户提供了特别福利，注册后添加客服微信HSQBJ088888888，发暗号cc-switch备注即可送10美金额度！",
+      "shengsuanyun": "胜算云为 K Switch 的用户提供了特别福利，使用此链接注册的新用户可获 10 元模力及首充 10% 赠送！",
+      "lemondata": "Lemon Code 为 K Switch 的用户提供了特别优惠。使用此链接注册可以获得1美元免费额度。",
+      "doubaoseed": "豆包大模型为 K Switch 的用户提供了专属福利：通过此链接注册即可获取豆包全系列文本模型 50万tokens推理额度以及Seedance2.0的500万tokens免费额度",
+      "volcengine_agentplan": "火山方舟 Agent Plan 为 K Switch 的用户提供了专属福利：通过此链接订阅方舟AgentPlan，新客户首月40元起。",
       "byteplus": "通过此链接注册即可获取每个模型50万tokens的免费推理额度。"
     },
     "presets": {
@@ -922,18 +1016,17 @@
     "haikuModelPlaceholder": "",
     "modelHelper": "可选：指定默认使用的 Claude 模型，留空则使用系统默认。",
     "modelMappingLabel": "模型映射",
-    "modelMappingHint": "显示名称只影响 /model 菜单；1M 只是给 Claude Code 的上下文能力声明。",
+    "modelMappingHint": "显示名称只影响 /model 菜单； 只是给 Claude Code 的上下文能力声明。",
     "modelRoleLabel": "模型角色",
     "modelRoleSonnet": "Sonnet",
     "modelRoleOpus": "Opus",
     "modelRoleHaiku": "Haiku",
     "modelDisplayNameLabel": "显示名称",
     "modelDisplayNamePlaceholder": "例如 DeepSeek V4 Pro",
-    "requestModelLabel": "实际请求模型",
-    "modelOneMHeader": "声明支持 1M",
+    "requestModelLabel": "实际请求",
+    "modelOneMHeader": "1M",
     "modelOneMLabel": "1M",
     "fallbackModelLabel": "默认兜底模型",
-    "fallbackModelHint": "仅在 Claude Code 请求没有明确落到 Sonnet、Opus 或 Haiku 角色时使用；通常可以留空。",
     "quickSetModels": "一键设置",
     "quickSetSuccess": "已将模型名称应用到所有角色",
     "advancedOptionsToggle": "高级选项",
@@ -953,7 +1046,11 @@
     "fetchModelsAuthFailed": "API Key 无效或无权限",
     "fetchModelsNotSupported": "该供应商不支持获取模型列表",
     "fetchModelsEndpointNotFound": "未找到可用的模型列表端点，请检查 Base URL 或确认供应商是否开放该接口",
-    "fetchModelsTimeout": "请求超时，请检查网络连接"
+    "fetchModelsTimeout": "请求超时，请检查网络连接",
+    "continueEditing": "继续编辑",
+    "discardChanges": "放弃更改",
+    "unsavedExitMessage": "表单有未保存的更改，离开将丢失这些修改。",
+    "unsavedExitTitle": "放弃未保存的更改？"
   },
   "copilot": {
     "authSection": "GitHub Copilot 认证",
@@ -987,7 +1084,8 @@
     "deploymentType": "GitHub 部署类型",
     "deploymentGitHubCom": "GitHub.com",
     "deploymentEnterprise": "GitHub Enterprise Server",
-    "enterpriseDomainPlaceholder": "例如：company.ghe.com"
+    "enterpriseDomainPlaceholder": "例如：company.ghe.com",
+    "reloginRequired": "登录已失效，请重新登录 Copilot。"
   },
   "codexOauth": {
     "authStatus": "认证状态",
@@ -1010,7 +1108,8 @@
     "retry": "重试",
     "copyCode": "复制代码",
     "fastMode": "FAST 模式",
-    "fastModeDescription": "发送 service_tier=\"priority\" 换取更低延迟。默认关闭——开启后会按更高速率消耗 ChatGPT 配额。"
+    "fastModeDescription": "发送 service_tier=\"priority\" 换取更低延迟。默认关闭——开启后会按更高速率消耗 ChatGPT 配额。",
+    "reloginRequired": "登录已失效，请重新登录 Codex。"
   },
   "endpointTest": {
     "title": "请求地址管理",
@@ -1075,12 +1174,15 @@
     "extractNoCommonConfig": "当前编辑内容没有可提取的通用配置",
     "extractFailed": "提取失败: {{error}}",
     "saveFailed": "保存失败: {{error}}",
-    "modelNameHint": "指定使用的模型，将自动更新到 config.toml 中",
-    "modelName": "模型名称",
-    "modelNamePlaceholder": "例如: gpt-5-codex",
+    "modelName": "默认兜底模型",
     "contextWindow1M": "1M 上下文窗口",
     "autoCompactLimit": "压缩阈值",
-    "autoCompactLimitHint": "上下文 token 数达到此阈值时自动压缩历史"
+    "autoCompactLimitHint": "上下文 token 数达到此阈值时自动压缩历史",
+    "menuMappingsTitle": "模型映射",
+    "menuMappingsHint": "为每个菜单项指定实际请求的模型；未映射时使用默认兜底模型。",
+    "addMenuMapping": "添加映射",
+    "mappingDisplayName": "显示名称",
+    "mappingActualModel": "实际模型"
   },
   "geminiConfig": {
     "envFile": "环境变量 (.env)",
@@ -1401,7 +1503,7 @@
       "deleteConfirm": "确定要删除服务器 \"{{id}}\" 吗？此操作无法撤销。",
       "noServers": "暂无服务器",
       "enabledApps": "启用的应用",
-      "noImportFound": "未发现需要导入的 MCP 服务器。所有服务器已在 CC Switch 统一管理中。",
+      "noImportFound": "未发现需要导入的 MCP 服务器。所有服务器已在 K Switch 统一管理中。",
       "importSuccess": "成功导入 {{count}} 个 MCP 服务器",
       "apps": {
         "claude": "Claude",
@@ -1513,32 +1615,31 @@
       "deleteMessage": "确定要删除 MCP 服务器 \"{{id}}\" 吗？此操作无法撤销。"
     },
     "presets": {
-      "title": "选择 MCP 类型",
+      "context7": {
+        "name": "@upstash/context7-mcp",
+        "description": "Context7 文档搜索工具，提供最新的库文档和代码示例，配置 key 会有更高限额"
+      },
+      "docs": "文档",
       "enable": "启用",
       "enabled": "已启用",
-      "installed": "已安装",
-      "docs": "文档",
-      "requiresEnv": "需要环境变量",
       "fetch": {
         "name": "mcp-server-fetch",
         "description": "通用 HTTP 请求工具，支持 GET/POST 等 HTTP 方法，适合快速请求接口/抓取网页数据"
       },
-      "time": {
-        "name": "@modelcontextprotocol/server-time",
-        "description": "时间查询工具，提供当前时间、时区转换、日期计算等功能"
-      },
-      "memory": {
-        "name": "@modelcontextprotocol/server-memory",
-        "description": "知识图谱记忆系统，支持存储实体、关系和观察，让 AI 记住对话中的重要信息"
-      },
-      "sequential-thinking": {
+      "installed": "已安装",
+      "requiresEnv": "需要环境变量",
+      "server-sequential-thinking": {
         "name": "@modelcontextprotocol/server-sequential-thinking",
         "description": "顺序思考工具，帮助 AI 将复杂问题分解为多个步骤，逐步深入思考"
       },
-      "context7": {
-        "name": "@upstash/context7-mcp",
-        "description": "Context7 文档搜索工具，提供最新的库文档和代码示例，配置 key 会有更高限额"
-      }
+      "title": "选择 MCP 类型"
+    },
+    "smartImport": {
+      "detected": "检测到 {{count}} 个 MCP 服务器",
+      "editSingleOnly": "编辑模式一次仅支持单个服务器配置",
+      "empty": "mcpServers 中没有可导入的服务器配置",
+      "invalidSpec": "缺少可用的 command 或 url",
+      "message": "粘贴内容包含多个服务器。确认后将全部导入，并按当前勾选的应用启用；名称冲突时自动追加序号。"
     }
   },
   "prompts": {
@@ -1580,7 +1681,16 @@
     "confirm": {
       "deleteTitle": "确认删除",
       "deleteMessage": "确定要删除提示词 \"{{name}}\" 吗？"
-    }
+    },
+    "diskReadFailed": "读取提示词文件失败：{{error}}",
+    "exitFailed": "离开失败：{{error}}",
+    "discardChanges": "放弃更改",
+    "diskEditorPlaceholder": "在此编辑磁盘上的提示词内容",
+    "save": "保存",
+    "saved": "已保存",
+    "unsaved": "有未保存的更改",
+    "unsavedExitMessage": "提示词有未保存的更改，离开将丢失这些修改。",
+    "unsavedExitTitle": "放弃未保存的更改？"
   },
   "workspace": {
     "title": "Workspace 文件管理",
@@ -1643,7 +1753,6 @@
     "modelId": "模型 ID",
     "modelIdPlaceholder": "claude-3-sonnet",
     "modelName": "显示名称",
-    "modelNamePlaceholder": "Claude 3 Sonnet",
     "contextWindow": "上下文窗口",
     "maxTokens": "最大输出 Tokens",
     "reasoning": "推理模式",
@@ -1753,9 +1862,7 @@
       "addModel": "添加模型",
       "noModels": "暂无模型配置。切换到此供应商时将不会更新默认模型。",
       "modelId": "模型 ID",
-      "modelIdPlaceholder": "anthropic/claude-opus-4-7",
       "modelName": "显示名称",
-      "modelNamePlaceholder": "Claude Opus 4.7",
       "contextLength": "上下文长度",
       "advancedOptions": "高级选项",
       "modelsHint": "切换到此供应商时，第一个模型会写入顶层 model.default。",
@@ -1946,10 +2053,10 @@
     "noInstalledDescription": "从仓库发现并安装技能，或导入已有的技能",
     "discover": "发现技能",
     "import": "导入已有",
-    "importDescription": "选择要导入到 CC Switch 统一管理的技能",
+    "importDescription": "选择要导入到 K Switch 统一管理的技能",
     "importSuccess": "成功导入 {{count}} 个技能",
     "importSelected": "导入已选 ({{count}})",
-    "noUnmanagedFound": "未发现需要导入的技能。所有技能已在 CC Switch 统一管理中。",
+    "noUnmanagedFound": "未发现需要导入的技能。所有技能已在 K Switch 统一管理中。",
     "foundIn": "发现于",
     "local": "本地",
     "uninstallConfirm": "确定要卸载技能 \"{{name}}\" 吗？这将从所有应用中移除该技能，并在删除前自动创建本地备份。",
@@ -1993,7 +2100,7 @@
   },
   "deeplink": {
     "confirmImport": "确认导入供应商配置",
-    "confirmImportDescription": "以下配置将导入到 CC Switch",
+    "confirmImportDescription": "以下配置将导入到 K Switch",
     "importPrompt": "导入提示词",
     "importPromptDescription": "请确认是否导入此系统提示词",
     "importMcp": "导入 MCP Servers",
@@ -2089,7 +2196,44 @@
     "success": "配置迁移成功",
     "skillsSuccess": "已自动导入 {{count}} 个技能到统一管理",
     "skillsFailed": "自动导入技能失败",
-    "skillsFailedDescription": "请打开 Skills 页面点击“导入已有”手动导入（或重启后再试）。"
+    "skillsFailedDescription": "请打开 Skills 页面点击“导入已有”手动导入（或重启后再试）。",
+    "official": {
+      "actionConfirmFresh": "确认全新开始",
+      "actionFreshStart": "全新开始",
+      "actionMigrate": "迁移",
+      "actionRestart": "重启应用",
+      "actionRetry": "重试",
+      "actionRetryProbe": "重新检测",
+      "confirmFreshAction": "全新开始",
+      "confirmFreshDescription": "全新开始将不导入官方 CC Switch 的任何数据，本机现有 K Switch 数据保持不变。",
+      "confirmFreshTitle": "全新开始？",
+      "description": "检测到本机存在官方 CC Switch 数据，可将私有配置迁移进 K Switch。",
+      "failureAction": "重试",
+      "failureDescription": "迁移未完成：{{error}}",
+      "failureTitle": "迁移失败",
+      "freshSuccessDescription": "已按全新开始处理，本机 K Switch 数据保持不变。",
+      "freshSuccessTitle": "已全新开始",
+      "needsCredentialCount": "其中 {{count}} 个供应商需要重新填写凭据",
+      "needsCredentialWarning": "部分供应商的凭据无法迁移，需要重新填写。",
+      "oauthAccountsImported": "已导入 OAuth 账号：{{count}}",
+      "oauthIndependenceWarning": "K Switch 与官方版的 OAuth 登录相互独立，迁移后可能需要重新登录。",
+      "oauthReloginWarning": "以下账号需要重新登录：{{accounts}}",
+      "omittedFieldPaths": "未迁移字段：{{paths}}",
+      "privateStateOnly": "仅迁移私有配置与数据；Harness 实际配置仍由两边共同管理。",
+      "providersImported": "已导入供应商：{{count}}",
+      "readOnlyNotice": "迁移期间请勿在官方版中修改配置。",
+      "restartDescription": "迁移已完成，重启应用后生效。",
+      "selectionMismatch": "所选来源与检测结果不一致，请重新检测。",
+      "skippedHint": "以下内容无法迁移，将保持原样：",
+      "skippedMcp": "MCP 服务器：{{count}}",
+      "skippedSkill": "Skills：{{count}}",
+      "sourceLabel": "迁移来源",
+      "successTitle": "迁移完成",
+      "title": "从官方 CC Switch 迁移",
+      "universalProvidersImported": "已导入通用供应商：{{count}}",
+      "unsupportedSource": "该来源暂不支持迁移。",
+      "working": "正在迁移…"
+    }
   },
   "agents": {
     "title": "智能体"
@@ -2626,5 +2770,131 @@
     "expiredHint": "请运行 {{tool}} 命令刷新登录",
     "queryFailed": "查询失败",
     "refresh": "刷新"
+  },
+  "pi": {
+    "loadFailed": "无法读取 pi 供应商配置，请检查文件后重试。",
+    "saveFailed": "保存失败，未保存的输入已保留。",
+    "dragHandle": "拖拽排序",
+    "builtinInheritanceBadge": "继承内置配置",
+    "modelsCount": "{{count}} 个模型",
+    "noBaseUrl": "未配置 base url",
+    "providerSaved": "供应商已保存",
+    "providerDeleted": "供应商已删除",
+    "missingFileHint": "未找到配置文件：{{path}}",
+    "brokenTitle": "配置文件解析失败",
+    "brokenLocation": "第 {{line}} 行，第 {{column}} 列",
+    "enterRepairMode": "进入修复模式",
+    "saveRepair": "保存修复",
+    "deleteTitle": "删除供应商",
+    "deleteConfirm": "确定要删除供应商 {{key}} 吗？从 pi 配置移除该条目。",
+    "emptyProvidersHint": "尚无供应商。可先配置 {{path}}，或点击右上角添加。",
+    "form": {
+      "addHeader": "添加",
+      "addTitle": "添加 pi 供应商",
+      "editTitle": "编辑 pi 供应商",
+      "key": "供应商名称",
+      "keyRequired": "请填写标识",
+      "keyExists": "该标识已存在",
+      "baseUrl": "base url",
+      "apiKey": "API Key",
+      "apiKeyPlaceholder": "sk-...",
+      "api": "API 类型",
+      "compat": "兼容性",
+      "compatAuto": "自动",
+      "compatSupported": "支持",
+      "compatUnsupported": "不支持",
+      "compatPreserved": "保留磁盘值",
+      "compatHints": {
+        "supportsDeveloperRole": "OpenAI 兼容协议：是否允许使用 developer 角色发送指令。选择不支持时使用 system；自动交给 pi 判定，模型级配置可覆盖。",
+        "supportsUsageInStreaming": "Chat Completions：是否请求 stream_options.include_usage。不支持时省略该字段，可能缺少用量统计，但不保证服务端不返回用量。",
+        "supportsReasoningEffort": "Chat Completions：是否发送 reasoning_effort 等相应推理强度参数。不支持可能影响思考档位控制，但不是所有协议的思考总开关。",
+        "supportsStore": "Chat Completions：支持时发送 store:false；不支持时省略 store 字段，不代表服务端不会存储数据。",
+        "supportsFinishReason": "Chat Completions：是否要求流包含 finish_reason。不支持时由 pi 推断结束原因，可能掩盖异常截断；自动通常保留结束检查。",
+        "maxTokensField": "Chat Completions：输出 token 上限使用的字段名。max_tokens 更适合部分中转站，但并非所有模型都接受；自动交给 pi 判定。"
+      },
+      "authHeader": "使用 Auth Header",
+      "headers": "请求头",
+      "extraJson": "扩展 JSON",
+      "extraMustBeObject": "扩展配置必须是 JSON 对象"
+    },
+    "prompt": {
+      "missing": "文件不存在",
+      "createHint": "{{name}} 将在首次保存时创建"
+    },
+    "model": {
+      "add": "添加模型",
+      "addIdLabel": "新模型 ID",
+      "alreadyExists": "该模型已存在",
+      "collapse": "收起",
+      "contextWindow": "上下文窗口",
+      "defaultsSection": "默认设置",
+      "delete": "删除模型",
+      "deleteConfirmText": "确定删除模型 {{id}} 吗？",
+      "expand": "展开",
+      "extraJson": "扩展 JSON",
+      "fetch": "获取模型列表",
+      "fetchEmpty": "没有获取到模型",
+      "fetchFailed": "获取模型列表失败",
+      "fetchUnsupported": "该接口类型不支持获取模型列表",
+      "fetching": "获取中...",
+      "id": "模型 ID",
+      "idRequired": "请填写模型 ID",
+      "imageInput": "支持图片输入",
+      "maxTokens": "最大输出",
+      "name": "显示名称",
+      "piDefault": "pi 默认",
+      "reasoning": "支持扩展思考",
+      "resetDefaults": "重置为默认",
+      "section": "模型配置",
+      "thinkingLevels": "思考等级",
+      "thinkingLevelsHint": "留空表示该模型不支持思考等级",
+      "displayName": "显示名",
+      "displayNameFallback": "留空跟随模型原名"
+    },
+    "test": {
+      "literalNote": "该模型未真实提交，仅按字面量写入",
+      "run": "测试该模型",
+      "success": "{{model}} 测试成功 · {{ms}}ms"
+    },
+    "headerTemplates": {
+      "apply": "一键写入",
+      "name": "头名称",
+      "value": "值",
+      "replaceTitle": "替换全部请求头",
+      "replaceMessage": "将替换当前全部请求头。可用「保存供应商」确认本次修改。",
+      "errors": {
+        "nameEmpty": "模板名称不能为空",
+        "nameDuplicate": "模板名称与其他模板重复（忽略大小写）",
+        "headerNameInvalid": "第 {{row}} 行不是有效的 Key: Value 或头名称非法",
+        "headerValueInvalid": "第 {{row}} 行的值包含非法控制字符、命令或动态占位符",
+        "headerDuplicate": "第 {{row}} 行的头名称与前面重复（忽略大小写）",
+        "headerForbidden": "第 {{row}} 行是认证或连接控制头，模板不允许包含",
+        "generic": "模板保存失败，请检查名称与头内容"
+      },
+      "manage": "管理模板",
+      "manageTitle": "自定义模板",
+      "manageHint": "模板保存在 K Switch 数据目录，可跨 pi 供应商复用；应用后只复制到当前草稿，保存供应商才落盘。",
+      "new": "新建模板",
+      "copy": "复制",
+      "empty": "暂无自定义模板",
+      "saveAsCurrent": "从当前请求头另存",
+      "nameLabel": "模板名称",
+      "paste": "粘贴请求头",
+      "pastePlaceholder": "Key: Value（每行一条，# 开头为注释）",
+      "pasteApply": "解析并填入",
+      "broken": "模板库文件无法读取，已停用保存：{{reason}}",
+      "itemCount": "{{count}} 项",
+      "deleteTitle": "删除模板",
+      "deleteMessage": "将删除自定义模板「{{name}}」；已填写到供应商的请求头不会改变。"
+    }
+  },
+  "layeredConfig": {
+    "commonSection": "通用配置",
+    "effectiveSection": "有效配置",
+    "exitDirtyDiscard": "放弃更改",
+    "exitDirtyKeep": "继续编辑",
+    "exitDirtyTitle": "放弃未保存的更改?",
+    "routingSection": "供应商配置",
+    "routingSubpage": "供应商配置"
   }
 }
