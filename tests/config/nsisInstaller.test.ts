@@ -14,6 +14,11 @@ const templatePath = path.join(
 const template = fs.readFileSync(templatePath, "utf8");
 
 describe("NSIS installer completion flow", () => {
+  it("uses only NSIS includes supplied by the bundled toolchain", () => {
+    expect(template).not.toContain("RestartManager.nsh");
+    expect(template).toContain('!include "utils.nsh"');
+  });
+
   it("continues directly to the finish page after installation", () => {
     expect(template).toContain("!insertmacro MUI_PAGE_INSTFILES");
     expect(template).toContain("!insertmacro MUI_PAGE_FINISH");

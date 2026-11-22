@@ -15,7 +15,6 @@ ManifestDPIAwareness PerMonitorV2
 
 !include MUI2.nsh
 !include LogicLib.nsh
-!include "Win\RestartManager.nsh"
 !include FileFunc.nsh
 !include x64.nsh
 !include WordFunc.nsh
