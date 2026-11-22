@@ -71,6 +71,8 @@ Get the latest build from **[GitHub Releases](https://github.com/Sakyvo/k-switch
 | **Linux x86_64** | `.AppImage`, `.deb` or `.rpm` |
 | **Linux arm64** | `.AppImage`, `.deb` or `.rpm` |
 
+If a macOS build is unsigned, open it from Finder by holding **Control** while clicking the app, choose **Open**, then confirm **Open**. This step is only needed for unsigned builds.
+
 Release assets are produced by the repository's release workflow. If an asset for your platform is missing, build from source with the steps below.
 
 ## Quick start
