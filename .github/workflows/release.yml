@@ -208,7 +208,7 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           VERSION="${GITHUB_REF_NAME}"
-          APP_DIR=".target/cargo/release/bundle/macos"
+          APP_DIR=".target/cargo/universal-apple-darwin/release/bundle/macos"
           APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d -print -quit)
 
           if [ -z "$APP_PATH" ]; then
@@ -304,10 +304,7 @@ jobs:
           # Verify .app (from Tauri bundle)
           APP_PATH=""
           for path in \
-            ".target/cargo/release/bundle/macos" \
-            ".target/cargo/release/bundle/macos" \
-            ".target/cargo/release/bundle/macos" \
-            ".target/cargo/release/bundle/macos"; do
+            ".target/cargo/universal-apple-darwin/release/bundle/macos"; do
             if [ -d "$path" ]; then
               [ -z "$APP_PATH" ] && APP_PATH=$(find "$path" -maxdepth 1 -name "*.app" -type d | head -1 || true)
             fi
@@ -430,7 +427,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          APP_PATH=$(find .target/cargo/release/bundle/macos -maxdepth 1 -name "*.app" -type d -print -quit)
+          APP_PATH=$(find .target/cargo/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name "*.app" -type d -print -quit)
           test -n "$APP_PATH"
           test -s "release-assets/K-Switch-${VERSION}-macOS.zip"
           test -s "release-assets/K-Switch-${VERSION}-macOS.dmg"
