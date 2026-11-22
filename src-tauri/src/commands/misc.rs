@@ -989,6 +989,7 @@ pub(crate) fn resolve_windows_terminal_argv_from(
     }
 }
 
+#[cfg(target_os = "windows")]
 fn run_windows_start_command(args: &[&str], terminal_name: &str) -> Result<(), String> {
     use std::process::Command;
 
@@ -1016,7 +1017,7 @@ fn run_windows_start_command(args: &[&str], terminal_name: &str) -> Result<(), S
 
 /// `run_windows_start_command` 的拥有所有权变体：用于自定义可执行文件路径
 /// （路径以 `String` 形式携带，无法静态借用）。
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[cfg(target_os = "windows")]
 pub(crate) fn run_windows_start_command_argv(
     argv: Vec<String>,
     terminal_name: &str,
