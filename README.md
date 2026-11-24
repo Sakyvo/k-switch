@@ -13,7 +13,7 @@ Only the switch. Your config files stay yours.
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-000000.svg)](#download)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-000000.svg)](https://tauri.app/)
 
-[Download](#download) · [Why K-Switch](#why-k-switch) · [Quick start](#quick-start) · [How it works](#how-it-works) · [FAQ](#faq)
+[Download](#download) · [Why K-Switch](#why-k-switch) · [pi](#pi-first-class) · [Quick start](#quick-start) · [How it works](#how-it-works) · [FAQ](#faq)
 
 English | [简体中文](README_ZH.md)
 
@@ -35,6 +35,22 @@ Your local files are the source of truth. K-Switch writes them directly and does
 
 <p align="center"><sub>The provider list. Screenshot uses placeholder providers; no real endpoints or keys are shown.</sub></p>
 
+## pi, first class
+
+pi gets the deepest surface in K-Switch. Other tabs manage a provider list; this one manages the file pi actually reads: `~/.pi/agent/models.json`.
+
+- **Disk is the only truth.** Providers and models are read and written in place; no pi data is copied into the K-Switch database. Edits from pi, from another tool or by hand stay authoritative, and a file watcher refreshes the page when the file changes.
+- **Faithful writes.** Provider order, model order and unknown fields survive a save. Writes are atomic, and a malformed file opens a repair view with the line and column instead of being overwritten.
+- **Full model editing.** Per-model context window, max output, image input, reasoning, thinking-level mapping, display name and extra JSON. Fetch the model list from the provider, or test one model before saving.
+- **Model profiles.** A curated default table prefills context window, output limit and thinking levels from the model ID, with a built-in copy and an optional daily update check.
+- **Header templates.** Reusable non-credential header sets live in K-Switch's data directory and can be applied to any pi provider in one click.
+- **pi prompts.** Edit `AGENTS.md`, `SYSTEM.md` and `APPEND_SYSTEM.md` in place.
+- **Compatibility controls.** Explicit switches for developer role, streaming usage, reasoning effort, `store`, `finish_reason` and the max-token field name, plus extra JSON for anything the form does not cover.
+
+K-Switch never reads pi's `auth.json` and never writes pi's `settings.json`; renaming a provider that pi uses as `defaultProvider` only raises a warning.
+
+This work is scoped to pi: the interaction flows of Gemini CLI, OpenCode, OpenClaw, Hermes and Claude Desktop are unchanged.
+
 ## Why K-Switch
 
 - **Native config, no sidecar.** K-Switch edits the file each tool already reads. There is no `k-switch/providers/*.json` tree to keep in sync.
@@ -49,6 +65,7 @@ Your local files are the source of truth. K-Switch writes them directly and does
 
 | Tool | What K-Switch manages |
 | --- | --- |
+| **pi** | First-class surface: direct `~/.pi/agent/models.json` read/write, model profiles, header templates and prompt files |
 | **Claude Code** | Provider routing, model roles and native settings |
 | **Codex** | `auth.json` + `config.toml`, atomic switching and menu mappings |
 | **Gemini CLI** | Provider and model configuration |
@@ -56,7 +73,6 @@ Your local files are the source of truth. K-Switch writes them directly and does
 | **OpenClaw** | Provider configuration |
 | **Hermes** | Provider configuration |
 | **Claude Desktop** | Third-party provider profiles |
-| **pi** | `~/.pi/agent/models.json` direct read/write, model profiles and request-header templates |
 
 Each tool keeps its own config location. K-Switch does not move those files into its data directory.
 
@@ -112,7 +128,6 @@ These upstream-native capabilities are kept for people who need them. None of th
 - **Global prompts** — edit the prompt files the tools already read, with disk changes taking precedence over editor drafts.
 - **Sessions** — browse local session history and copy a resume command.
 - **Optional local proxy** — takeover and failover when you deliberately want a local route. It stays off the normal switching path.
-- **pi extras** — model profiles, provider compatibility defaults and request-header templates.
 
 ## FAQ
 
@@ -131,14 +146,6 @@ Yes. The two apps have separate identities and private data, and both edit the s
 **Where does K-Switch store its data?**
 
 By default, in a `data/` directory next to the program (next to the `.app` on macOS). If that location is not writable, K-Switch falls back to `~/.k-switch`. Native tool configs stay in their own locations.
-
-**Why "Kaiserreich"?**
-
-The name is a pun on K-Switch. Black, white and red are a color homage; the slogan is stylistic, not political.
-
-**Is K-Switch the official CC Switch?**
-
-No. It is a third-party fork. See the disclosure at the top and the upstream attribution below.
 
 ## Development
 

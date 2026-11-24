@@ -13,7 +13,7 @@
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-000000.svg)](#下载)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-000000.svg)](https://tauri.app/)
 
-[下载](#下载) · [为什么是 K-Switch](#为什么是-k-switch) · [快速开始](#快速开始) · [工作方式](#工作方式) · [FAQ](#faq)
+[下载](#下载) · [为什么是 K-Switch](#为什么是-k-switch) · [pi](#pi-深度适配) · [快速开始](#快速开始) · [工作方式](#工作方式) · [FAQ](#faq)
 
 [English](README.md) | 简体中文
 
@@ -35,6 +35,22 @@ K-Switch 只做一件事：把你选择的供应商写进工具本来就在读�
 
 <p align="center"><sub>供应商列表。截图使用占位数据，不展示真实端点或密钥。</sub></p>
 
+## pi 深度适配
+
+pi 是 K-Switch 做得最深的一块。其他标签页管理的是供应商列表，pi 页面管理的是 pi 真正读取的那个文件：`~/.pi/agent/models.json`。
+
+- **磁盘是唯一真相。** 供应商与模型直接读写 `models.json`，不把 pi 数据搬进 K-Switch 数据库。pi 自己、手工编辑或其他工具对文件的修改始终有效；K-Switch 监听文件变化并刷新页面。
+- **忠实写回。** 供应商顺序、模型顺序与未知字段在保存后保持不变。写入是原子的；文件 JSON 损坏时进入带行列定位的修复视图，而不是直接覆盖。
+- **完整模型编辑。** 每个模型可设置上下文窗口、最大输出、图像输入、推理、思考等级映射、显示名与额外 JSON；可从供应商拉取模型列表，也可在保存前单独测试某个模型。
+- **模型画像。** 按模型 ID 预填上下文窗口、输出上限与思考等级的内置默认表，支持本机缓存与可选的每日更新检查。
+- **请求头模板。** 可复用的非凭据请求头集合保存在 K-Switch 自己的数据目录，一键套用到任意 pi 供应商。
+- **pi 提示词。** 直接编辑 `AGENTS.md`、`SYSTEM.md` 与 `APPEND_SYSTEM.md`。
+- **兼容性开关。** 对 developer 角色、流式用量、reasoning effort、`store`、`finish_reason` 与 max token 字段名提供显式开关，另可用额外 JSON 覆盖表单未覆盖的字段。
+
+K-Switch 不读取 pi 的 `auth.json`，也不写入 pi 的 `settings.json`；重命名命中 pi 的 `defaultProvider` 时只做提示。
+
+这部分适配只作用于 pi：Gemini CLI、OpenCode、OpenClaw、Hermes、Claude Desktop 的交互逻辑没有改动。
+
 ## 为什么是 K-Switch
 
 - **原生配置，不建旁路。** K-Switch 编辑每个工具本来就在读的文件，不存在需要同步的 `k-switch/providers/*.json` 目录。
@@ -49,6 +65,7 @@ K-Switch 只做一件事：把你选择的供应商写进工具本来就在读�
 
 | 工具 | K-Switch 管理的内容 |
 | --- | --- |
+| **pi** | 一等适配：直接读写 `~/.pi/agent/models.json`，模型画像、请求头模板与提示词文件 |
 | **Claude Code** | 供应商路由、模型角色与原生设置 |
 | **Codex** | `auth.json` + `config.toml`、原子切换与菜单映射 |
 | **Gemini CLI** | 供应商与模型配置 |
@@ -56,7 +73,6 @@ K-Switch 只做一件事：把你选择的供应商写进工具本来就在读�
 | **OpenClaw** | 供应商配置 |
 | **Hermes** | 供应商配置 |
 | **Claude Desktop** | 第三方供应商档案 |
-| **pi** | 直接读写 `~/.pi/agent/models.json`、模型画像与请求头模板 |
 
 每个工具都保留自己的配置位置。K-Switch 不会把这些文件搬进自己的数据目录。
 
@@ -112,7 +128,6 @@ Claude Code · Codex · Gemini CLI · OpenCode · OpenClaw · Hermes · pi
 - **全局提示词**：编辑工具本来就在读的提示词文件；磁盘变更优先于编辑器草稿。
 - **会话**：浏览本地会话历史，复制恢复命令。
 - **可选本地代理**：只有你明确需要本地接管或故障转移时才启用，不参与正常切换路径。
-- **pi 扩展**：模型画像、供应商兼容初值与请求头模板。
 
 ## FAQ
 
@@ -131,14 +146,6 @@ Claude Code · Codex · Gemini CLI · OpenCode · OpenClaw · Hermes · pi
 **K-Switch 的数据存在哪里？**
 
 默认在程序同目录的 `data/`（macOS 为 `.app` 同级）。该位置不可写时回退到 `~/.k-switch`。工具的原生配置始终留在各自位置。
-
-**为什么叫 Kaiserreich？**
-
-名字是 K-Switch 的谐音梗。黑白红是配色致敬，口号只是风格表达，不涉及政治立场。
-
-**K-Switch 是官方 CC Switch 吗？**
-
-不是。它是第三方 fork，详见顶部披露与下方上游归属。
 
 ## 开发
 
