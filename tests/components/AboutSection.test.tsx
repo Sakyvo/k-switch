@@ -138,6 +138,24 @@ describe("AboutSection", () => {
     expect(screen.getByText("MIT License")).toBeVisible();
     expect(screen.getByText("Copyright (c) 2025 Jason Young")).toBeVisible();
 
+    expect(screen.getByText("Copyright (c) 2025 Jason Young").tagName).toBe(
+      "DD",
+    );
+
+    // 204：长版权句进值区、短标签占标签列；值统一左对齐自然换行
+    const copyrightLabel = screen.getByText("settings.aboutLite.copyright");
+    expect(copyrightLabel.tagName).toBe("DT");
+    const copyrightValue = copyrightLabel.closest("div")?.querySelector("dd");
+    expect(copyrightValue?.textContent).toBe(
+      "settings.aboutLite.copyrightNotice",
+    );
+    expect(copyrightValue?.className).toContain("break-words");
+    expect(copyrightValue?.className).not.toContain("sm:text-right");
+
+    for (const value of screen.getAllByText("MIT License")) {
+      expect(value.className).not.toContain("sm:text-right");
+    }
+
     // 107：本地路径与环境诊断区块已拔除
     expect(
       screen.queryByText("settings.aboutLite.localPaths"),
@@ -154,9 +172,19 @@ describe("AboutSection", () => {
       screen.queryByText("settings.checkForUpdates"),
     ).not.toBeInTheDocument();
 
+    // 204：顶部按钮指向 K Switch 自己的仓库，原上游链接下移为归属区可点击行
     fireEvent.click(
       screen.getByRole("button", {
-        name: "settings.aboutLite.upstreamRepository",
+        name: "settings.aboutLite.projectRepository",
+      }),
+    );
+    expect(mocks.openExternal).toHaveBeenCalledWith(
+      "https://github.com/Sakyvo/k-switch",
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "https://github.com/farion1231/cc-switch",
       }),
     );
     expect(mocks.openExternal).toHaveBeenCalledWith(

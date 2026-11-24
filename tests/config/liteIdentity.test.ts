@@ -29,7 +29,7 @@ const findUnqualifiedProductNames = (
   if (
     messagePath === "settings.aboutLite.summary" ||
     messagePath === "settings.aboutLite.attributionHint" ||
-    messagePath === "settings.aboutLite.copyright"
+    messagePath === "settings.aboutLite.copyrightNotice"
   ) {
     return [];
   }

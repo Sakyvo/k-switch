@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Github, Loader2 } from "lucide-react";
+import { ExternalLink, Github, Loader2 } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ interface AboutSectionProps {
 }
 
 const UPSTREAM_VERSION = "3.15.0";
+const PROJECT_REPOSITORY = "https://github.com/Sakyvo/k-switch";
 const UPSTREAM_REPOSITORY = "https://github.com/farion1231/cc-switch";
 const UPSTREAM_COPYRIGHT = "Copyright (c) 2025 Jason Young";
 
@@ -62,10 +63,11 @@ export function AboutSection({
           variant="outline"
           size="sm"
           className="h-8 shrink-0 gap-2 text-sm"
-          onClick={() => settingsApi.openExternal(UPSTREAM_REPOSITORY)}
+          onClick={() => settingsApi.openExternal(PROJECT_REPOSITORY)}
+          title={PROJECT_REPOSITORY}
         >
           <Github className="h-4 w-4" />
-          {t("settings.aboutLite.upstreamRepository")}
+          {t("settings.aboutLite.projectRepository")}
         </Button>
       </header>
 
@@ -128,28 +130,42 @@ export function AboutSection({
           </p>
         </div>
         <dl className="divide-y divide-border-default border-y border-border-default">
-          <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4">
+          <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
             <dt className="text-sm text-muted-foreground">
               {t("settings.aboutLite.license")}
             </dt>
-            <dd className="text-sm text-foreground sm:text-right">
-              MIT License
-            </dd>
+            <dd className="text-sm text-foreground">MIT License</dd>
           </div>
-          <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4">
+          <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
             <dt className="text-sm text-muted-foreground">
               {t("settings.aboutLite.copyright")}
             </dt>
-            <dd className="text-sm text-foreground sm:text-right">
-              {UPSTREAM_COPYRIGHT}
+            <dd className="break-words text-sm leading-relaxed text-foreground">
+              {t("settings.aboutLite.copyrightNotice")}
             </dd>
           </div>
-          <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4">
+          <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+            <dt className="text-sm text-muted-foreground">
+              {t("settings.aboutLite.originalCopyright")}
+            </dt>
+            <dd className="text-sm text-foreground">{UPSTREAM_COPYRIGHT}</dd>
+          </div>
+          <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
             <dt className="text-sm text-muted-foreground">
               {t("settings.aboutLite.upstreamRepository")}
             </dt>
-            <dd className="break-all font-mono text-sm text-foreground sm:text-right">
-              {UPSTREAM_REPOSITORY}
+            <dd className="min-w-0">
+              <button
+                type="button"
+                className="flex items-start gap-1 rounded-sm text-left font-mono text-sm text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => settingsApi.openExternal(UPSTREAM_REPOSITORY)}
+              >
+                <span className="break-all">{UPSTREAM_REPOSITORY}</span>
+                <ExternalLink
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+              </button>
             </dd>
           </div>
         </dl>
