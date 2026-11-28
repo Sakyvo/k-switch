@@ -181,6 +181,11 @@ function ProviderFormFull({
     initialData?.meta?.providerCommonConfigProfileId ?? null,
   );
   const commonConfigProfileTouched = useRef(false);
+  // 146: 配置管理子页的保存出口复用同一张表单
+  const providerFormRef = useRef<HTMLFormElement>(null);
+  const handleConfigPanelSave = useCallback(() => {
+    providerFormRef.current?.requestSubmit();
+  }, []);
   const codexEditorRef = useRef<CodexEditorHandle>(null);
   const claudeEditorRef = useRef<ClaudeEditorHandle>(null);
   const geminiEditorRef = useRef<GeminiEditorHandle>(null);
@@ -1810,6 +1815,8 @@ function ProviderFormFull({
             : null
         }
         snapshotRoutingText={form.getValues("settingsConfig")}
+        onSave={handleConfigPanelSave}
+        isSaving={isSubmitting || isConfirmSubmitting}
       />
     ) : appId === "codex" ? (
       <ConfigSectionsEntryArea
@@ -1834,6 +1841,8 @@ function ProviderFormFull({
             : null
         }
         snapshotRoutingText={codexConfig}
+        onSave={handleConfigPanelSave}
+        isSaving={isSubmitting || isConfirmSubmitting}
       />
     ) : null;
 
@@ -1842,6 +1851,7 @@ function ProviderFormFull({
       <Form {...form}>
         <form
           id="provider-form"
+          ref={providerFormRef}
           onSubmit={form.handleSubmit(handleSubmit)}
           className="space-y-6"
         >
@@ -2329,6 +2339,8 @@ function ProviderFormFull({
                   onCommonChange={handleCodexCommonProfileDraftChange}
                   diskRoutingText={null}
                   snapshotRoutingText={geminiConfig}
+                  onSave={handleConfigPanelSave}
+                  isSaving={isSubmitting || isConfirmSubmitting}
                 />
                 {settingsConfigErrorField}
               </>

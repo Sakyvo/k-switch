@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Settings2 } from "lucide-react";
+import { Save, Settings2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -58,6 +58,10 @@ interface ConfigSectionsEntryAreaProps {
   diskRoutingText: string | null;
   /** 挂载时路由文本快照(新建场景脏检基准) */
   snapshotRoutingText: string;
+  /** 146: 面板内「保存」出口 —— 由父级提交同一张 provider 表单 */
+  onSave?: () => void;
+  /** 146: 保存进行中(禁用保存按钮,避免重复提交) */
+  isSaving?: boolean;
 }
 
 /**
@@ -90,6 +94,8 @@ export const ConfigSectionsEntryArea = forwardRef<
     commonText,
     commonReadOnly,
     onCommonChange,
+    onSave,
+    isSaving = false,
   },
   _ref,
 ) {
@@ -179,6 +185,23 @@ export const ConfigSectionsEntryArea = forwardRef<
     setOpen(false);
   };
 
+  /**
+   * 146: 面板内保存。
+   *
+   * 配置管理是全屏面板,会盖住父级表单底部的保存按钮;此前只能「返回」并
+   * 触发放弃更改提示,等于无法保存。这里把保存收敛为与面板外完全相同的
+   * 提交出口:`requestSubmit()` 同一张 `#provider-form`。
+   *
+   * 先关面板再提交 —— 校验失败时错误提示落在表单本体上,否则会被面板遮住
+   * 表现为「点了保存没反应」。
+   */
+  const handleSave = () => {
+    snapshotRef.current = null;
+    setDiscardOpen(false);
+    setOpen(false);
+    onSave?.();
+  };
+
   const discardAndClose = () => {
     const snapshot = snapshotRef.current;
     if (snapshot) {
@@ -227,6 +250,22 @@ export const ConfigSectionsEntryArea = forwardRef<
         isOpen={open}
         title={t("layeredConfig.manageEntry", { defaultValue: "配置管理" })}
         onClose={requestClose}
+        footer={
+          <>
+            <Button type="button" variant="outline" onClick={requestClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              onClick={handleSave}
+              disabled={isSaving}
+              data-testid="config-manage-save"
+            >
+              <Save className="h-4 w-4 mr-2" />
+              {t("common.save")}
+            </Button>
+          </>
+        }
       >
         <Tabs value={tab} onValueChange={(v) => setTab(v as SectionKind)}>
           <TabsList className="mb-4 w-full">
@@ -361,6 +400,7 @@ export const ConfigSectionsEntryArea = forwardRef<
 
       <ConfirmDialog
         isOpen={discardOpen}
+        zIndex="top"
         title={t("layeredConfig.exitDirtyTitle")}
         message={t("layeredConfig.exitDirtyMessage", {
           defaultValue: "当前配置尚未保存,放弃这些更改?",

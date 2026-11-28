@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 例外保留：默认代理端口 15731、Claude Desktop profile UUID 不变（ADR 0007）。
 - 一次性数据目录搬迁：旧 `~/.cc-switch-lite` 独存时原地重命名；并存时弹窗择一。
 - 交付器械内建：`scripts/delivery.ps1` / `verify.ps1` / `shortcut.ps1` 与 `fingerprint.py` 落地 `.docs/build-output.md` 契约。
+- 修复：配置管理子页缺少保存按钮导致无法保存；面板底部新增「取消 / 保存」，保存复用 provider 表单原有提交链路。
 - 前瞻：pi 接入批次（054–059）在后续 1.x 中提供。
 
 ## （历史）原 CC Switch Lite 期记录
