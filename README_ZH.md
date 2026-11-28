@@ -160,3 +160,5 @@ pnpm build     # 构建
 ## License
 
 MIT。K-Switch 保留上游 CC Switch 的归属。详见 [LICENSE](LICENSE)。
+
+credits: [linux.do](https://linux.do) community

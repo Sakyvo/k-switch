@@ -160,3 +160,5 @@ All generated output lives under `.target/`.
 ## License
 
 MIT. K-Switch retains the upstream CC Switch attribution. See [LICENSE](LICENSE).
+
+credits: [linux.do](https://linux.do) community
