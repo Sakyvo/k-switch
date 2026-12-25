@@ -27,9 +27,9 @@ describe("PiModelsEditor 弹窗层级(082)", () => {
     );
 
     fireEvent.click(screen.getByLabelText("pi.model.delete"));
-
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.className).toContain("z-[110]");
+    expect(
+      screen.getByRole("button", { name: "再次点击删除" }),
+    ).toBeInTheDocument();
   });
 
   it("获取模型列表已改为统一弹窗(098)", async () => {

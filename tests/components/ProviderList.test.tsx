@@ -69,6 +69,7 @@ vi.mock("@/hooks/useStreamCheck", () => ({
   useStreamCheck: () => ({
     checkProvider: vi.fn(),
     isChecking: () => false,
+    getTestStatus: () => undefined,
   }),
 }));
 

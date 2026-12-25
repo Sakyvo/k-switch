@@ -249,7 +249,7 @@ describe("task 177 builtin template apply", () => {
     const nameInputs = screen.getAllByLabelText(/pi\.headerTemplates\.name/);
     fireEvent.change(nameInputs[0], { target: { value: "ACCEPT" } });
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "pi.headerTemplates.errors.duplicate",
+      "pi.headerTemplates.errors.headerDuplicate",
     );
     fireEvent.click(screen.getByRole("button", { name: "common.save" }));
     expect(onSave).not.toHaveBeenCalled();

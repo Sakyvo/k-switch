@@ -428,7 +428,7 @@ describe("Claude common-config profile workflow", () => {
     fireEvent.click(screen.getByRole("button", { name: "shared-a" }));
     expect(deleteButton).toBeEnabled();
     fireEvent.click(deleteButton);
-    fireEvent.click(screen.getByRole("button", { name: "discard-draft" }));
+    fireEvent.click(deleteButton);
 
     await waitFor(() =>
       expect(deleteProfileMock).toHaveBeenCalledWith("claude", "profile-a"),
@@ -577,12 +577,11 @@ describe("Claude common-config profile workflow", () => {
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "gemini-a" }));
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /删除档案|commonConfigProfiles\.delete/,
-      }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "discard-draft" }));
+    const geminiDeleteButton = screen.getByRole("button", {
+      name: /删除档案|commonConfigProfiles\.delete/,
+    });
+    fireEvent.click(geminiDeleteButton);
+    fireEvent.click(geminiDeleteButton);
     await waitFor(() =>
       expect(deleteProfileMock).toHaveBeenCalledWith("gemini", "gemini-a"),
     );

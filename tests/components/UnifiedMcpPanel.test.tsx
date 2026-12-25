@@ -213,8 +213,9 @@ describe("UnifiedMcpPanel thorough deletion", () => {
 
     renderPanel();
 
-    fireEvent.click(await screen.findByTitle("common.delete"));
-    fireEvent.click(screen.getByText("common.confirm"));
+    const deleteButton = await screen.findByTitle("common.delete");
+    fireEvent.click(deleteButton);
+    fireEvent.click(deleteButton);
 
     await waitFor(() =>
       expect(screen.queryByText("doomed")).not.toBeInTheDocument(),
