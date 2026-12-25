@@ -439,7 +439,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         env:
-          VERSION: ${{ env.RELEASE_VERSION }}
+          VERSION: v${{ env.RELEASE_VERSION }}
         run: |
           set -euo pipefail
           APP_PATH=$(find .target/cargo/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name "*.app" -type d -print -quit)
@@ -528,10 +528,10 @@ jobs:
 
             ### Download
 
-            - **macOS**: `K-Switch-${{ env.RELEASE_VERSION }}-macOS.dmg` or `K-Switch-${{ env.RELEASE_VERSION }}-macOS.zip`. If this build is unsigned, open it from Finder by Control-clicking the app, choosing **Open**, then confirming **Open**.
-            - **Windows**: `K-Switch-${{ env.RELEASE_VERSION }}-Windows.msi` or `K-Switch-${{ env.RELEASE_VERSION }}-Windows-Portable.zip`
-            - **Linux (x86_64)**: `K-Switch-${{ env.RELEASE_VERSION }}-Linux-x86_64.AppImage` / `.deb` / `.rpm`
-            - **Linux (ARM64)**: `K-Switch-${{ env.RELEASE_VERSION }}-Linux-arm64.AppImage` / `.deb` / `.rpm`
+            - **macOS**: `K-Switch-v${{ env.RELEASE_VERSION }}-macOS.dmg` or `K-Switch-v${{ env.RELEASE_VERSION }}-macOS.zip`. If this build is unsigned, open it from Finder by Control-clicking the app, choosing **Open**, then confirming **Open**.
+            - **Windows**: `K-Switch-v${{ env.RELEASE_VERSION }}-Windows.msi` or `K-Switch-v${{ env.RELEASE_VERSION }}-Windows-Portable.zip`
+            - **Linux (x86_64)**: `K-Switch-v${{ env.RELEASE_VERSION }}-Linux-x86_64.AppImage` / `.deb` / `.rpm`
+            - **Linux (ARM64)**: `K-Switch-v${{ env.RELEASE_VERSION }}-Linux-arm64.AppImage` / `.deb` / `.rpm`
 
             ### 中文
 
@@ -545,10 +545,10 @@ jobs:
 
             ### 下载
 
-            - **macOS**：`K-Switch-${{ env.RELEASE_VERSION }}-macOS.dmg` 或 `K-Switch-${{ env.RELEASE_VERSION }}-macOS.zip`。如果本次构建未签名，请在 Finder 中按住 Control 并点击应用，选择 **打开**，再确认一次 **打开**。
-            - **Windows**：`K-Switch-${{ env.RELEASE_VERSION }}-Windows.msi` 或 `K-Switch-${{ env.RELEASE_VERSION }}-Windows-Portable.zip`
-            - **Linux (x86_64)**：`K-Switch-${{ env.RELEASE_VERSION }}-Linux-x86_64.AppImage` / `.deb` / `.rpm`
-            - **Linux (ARM64)**：`K-Switch-${{ env.RELEASE_VERSION }}-Linux-arm64.AppImage` / `.deb` / `.rpm`
+            - **macOS**：`K-Switch-v${{ env.RELEASE_VERSION }}-macOS.dmg` 或 `K-Switch-v${{ env.RELEASE_VERSION }}-macOS.zip`。如果本次构建未签名，请在 Finder 中按住 Control 并点击应用，选择 **打开**，再确认一次 **打开**。
+            - **Windows**：`K-Switch-v${{ env.RELEASE_VERSION }}-Windows.msi` 或 `K-Switch-v${{ env.RELEASE_VERSION }}-Windows-Portable.zip`
+            - **Linux (x86_64)**：`K-Switch-v${{ env.RELEASE_VERSION }}-Linux-x86_64.AppImage` / `.deb` / `.rpm`
+            - **Linux (ARM64)**：`K-Switch-v${{ env.RELEASE_VERSION }}-Linux-arm64.AppImage` / `.deb` / `.rpm`
 
             ---
 

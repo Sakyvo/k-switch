@@ -33,7 +33,8 @@ describe("release version modes", () => {
     ).toHaveLength(2);
     expect(workflow.match(/tauri build --config/g)).toHaveLength(4);
     expect(workflow).toContain('VERSION="v${RELEASE_VERSION}"');
-    expect(workflow).toContain("K-Switch-${{ env.RELEASE_VERSION }}");
+    expect(workflow).toContain("VERSION: v${{ env.RELEASE_VERSION }}");
+    expect(workflow).toContain("K-Switch-v${{ env.RELEASE_VERSION }}");
     expect(workflow).toContain("name: K-Switch ${{ env.RELEASE_VERSION }}");
   });
 });
