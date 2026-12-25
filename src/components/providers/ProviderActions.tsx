@@ -14,6 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import type { AppId } from "@/lib/api";
 
 interface ProviderActionsProps {
@@ -27,6 +28,7 @@ interface ProviderActionsProps {
   onEdit: () => void;
   onDuplicate: () => void;
   onTest?: () => void;
+  testStatus?: "success" | "failure";
   onDelete: () => void;
   onRemoveFromConfig?: () => void;
   onDisableOmo?: () => void;
@@ -52,6 +54,7 @@ export function ProviderActions({
   onEdit,
   onDuplicate,
   onTest,
+  testStatus,
   onDelete,
   onRemoveFromConfig,
   onDisableOmo,
@@ -284,6 +287,9 @@ export function ProviderActions({
           className={cn(
             iconButtonClass,
             !onTest && "opacity-40 cursor-not-allowed text-muted-foreground",
+            testStatus === "success" &&
+              "!text-emerald-600 dark:!text-emerald-400",
+            testStatus === "failure" && "!text-red-600 dark:!text-red-400",
           )}
         >
           {isTesting ? (
@@ -293,10 +299,11 @@ export function ProviderActions({
           )}
         </Button>
 
-        <Button
+        <ConfirmDeleteButton
           size="icon"
           variant="ghost"
-          onClick={canDelete ? onDelete : undefined}
+          onConfirm={onDelete}
+          disabled={!canDelete}
           title={isReadOnly ? readOnlyHint : t("common.delete")}
           className={cn(
             iconButtonClass,
@@ -305,7 +312,7 @@ export function ProviderActions({
           )}
         >
           <Trash2 className="h-4 w-4" />
-        </Button>
+        </ConfirmDeleteButton>
       </div>
     </div>
   );

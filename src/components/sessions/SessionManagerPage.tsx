@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
+import { listen } from "@tauri-apps/api/event";
 import {
   Copy,
   Eye,
@@ -36,7 +37,7 @@ import {
 } from "@/components/ui/select";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import {
   Tooltip,
   TooltipContent,
@@ -78,7 +79,7 @@ type ProviderFilter =
 export function SessionManagerPage({ appId }: { appId: string }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { data, isLoading, refetch } = useSessionsQuery();
+  const { data, isLoading } = useSessionsQuery();
   const sessions = data ?? [];
   const detailRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -95,6 +96,16 @@ export function SessionManagerPage({ appId }: { appId: string }) {
   }, []);
 
   useEffect(() => clearHighlightTimer, [clearHighlightTimer]);
+
+  // 后台重扫完成后静默替换列表（`.docs/spec/session-scan-cache.md`）。
+  useEffect(() => {
+    const unlisten = listen("sessions-updated", () => {
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    });
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
+  }, [queryClient]);
   const [tocDialogOpen, setTocDialogOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<SessionMeta[] | null>(
@@ -722,7 +733,17 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                               variant="ghost"
                               size="icon"
                               className="size-7"
-                              onClick={() => void refetch()}
+                              onClick={() => {
+                                // 后端只在 force 时同步重扫；否则拿到缓存看不出变化。
+                                void sessionsApi
+                                  .list(true)
+                                  .then((list) =>
+                                    queryClient.setQueryData(
+                                      ["sessions"],
+                                      list,
+                                    ),
+                                  );
+                              }}
                             >
                               <RefreshCw className="size-3.5" />
                             </Button>
@@ -775,11 +796,14 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                               })}
                             </Button>
                           </div>
-                          <Button
+                          <ConfirmDeleteButton
                             variant="destructive"
                             size="sm"
                             className="h-7 gap-1.5 px-2.5 whitespace-nowrap justify-self-start min-[520px]:justify-self-end"
-                            onClick={openBatchDeleteDialog}
+                            onConfirm={() => void handleDeleteConfirm()}
+                            onClick={() => {
+                              if (!deleteTargets) openBatchDeleteDialog();
+                            }}
                             disabled={
                               isDeleting ||
                               selectedDeletableSessions.length === 0
@@ -795,7 +819,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                                     defaultValue: "批量删除",
                                   })}
                             </span>
-                          </Button>
+                          </ConfirmDeleteButton>
                         </div>
                       </div>
                     )}
@@ -1023,13 +1047,15 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         )}
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button
+                            <ConfirmDeleteButton
                               size="sm"
                               variant="destructive"
                               className="gap-1.5"
-                              onClick={() =>
-                                setDeleteTargets([selectedSession])
-                              }
+                              onConfirm={() => void handleDeleteConfirm()}
+                              onClick={() => {
+                                if (!deleteTargets)
+                                  setDeleteTargets([selectedSession]);
+                              }}
                               disabled={
                                 !selectedSession.sourcePath || isDeleting
                               }
@@ -1044,7 +1070,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                                       defaultValue: "删除会话",
                                     })}
                               </span>
-                            </Button>
+                            </ConfirmDeleteButton>
                           </TooltipTrigger>
                           <TooltipContent>
                             {t("sessionManager.deleteTooltip", {
@@ -1179,51 +1205,6 @@ export function SessionManagerPage({ appId }: { appId: string }) {
           </div>
         </div>
       </div>
-      <ConfirmDialog
-        isOpen={Boolean(deleteTargets)}
-        title={
-          deleteTargets && deleteTargets.length > 1
-            ? t("sessionManager.batchDeleteConfirmTitle", {
-                defaultValue: "批量删除会话",
-              })
-            : t("sessionManager.deleteConfirmTitle", {
-                defaultValue: "删除会话",
-              })
-        }
-        message={
-          deleteTargets && deleteTargets.length > 1
-            ? t("sessionManager.batchDeleteConfirmMessage", {
-                defaultValue:
-                  "将永久删除已选中的 {{count}} 个本地会话记录。\n\n此操作不可恢复。",
-                count: deleteTargets.length,
-              })
-            : deleteTargets?.[0]
-              ? t("sessionManager.deleteConfirmMessage", {
-                  defaultValue:
-                    "将永久删除本地会话“{{title}}”\nSession ID: {{sessionId}}\n\n此操作不可恢复。",
-                  title: formatSessionTitle(deleteTargets[0]),
-                  sessionId: deleteTargets[0].sessionId,
-                })
-              : ""
-        }
-        confirmText={
-          deleteTargets && deleteTargets.length > 1
-            ? t("sessionManager.batchDeleteConfirmAction", {
-                defaultValue: "删除所选会话",
-              })
-            : t("sessionManager.deleteConfirmAction", {
-                defaultValue: "删除会话",
-              })
-        }
-        cancelText={t("common.cancel", { defaultValue: "取消" })}
-        variant="destructive"
-        onConfirm={() => void handleDeleteConfirm()}
-        onCancel={() => {
-          if (!isDeleting) {
-            setDeleteTargets(null);
-          }
-        }}
-      />
     </TooltipProvider>
   );
 }

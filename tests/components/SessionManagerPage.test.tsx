@@ -5,7 +5,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManagerPage } from "@/components/sessions/SessionManagerPage";
@@ -150,12 +149,7 @@ describe("SessionManagerPage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /删除会话/i }));
-
-    const dialog = screen.getByTestId("confirm-dialog");
-    expect(dialog).toBeInTheDocument();
-    expect(within(dialog).getByText(/Alpha Session/)).toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: /删除会话/i }));
+    fireEvent.click(screen.getByRole("button", { name: /再次点击删除/i }));
 
     await waitFor(() =>
       expect(
@@ -190,9 +184,7 @@ describe("SessionManagerPage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /删除会话/i }));
-
-    const dialog = screen.getByTestId("confirm-dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: /删除会话/i }));
+    fireEvent.click(screen.getByRole("button", { name: /再次点击删除/i }));
 
     await waitFor(() =>
       expect(screen.queryByText("Alpha Session")).not.toBeInTheDocument(),
@@ -224,11 +216,7 @@ describe("SessionManagerPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /批量管理/i }));
     fireEvent.click(screen.getByRole("button", { name: /全选当前/i }));
     fireEvent.click(screen.getByRole("button", { name: /批量删除/i }));
-
-    const dialog = screen.getByTestId("confirm-dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: /删除所选会话/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /再次点击删除/i }));
 
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith("network error"),
@@ -314,14 +302,10 @@ describe("SessionManagerPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /批量管理/i }));
     fireEvent.click(screen.getByRole("button", { name: /全选当前/i }));
     fireEvent.click(screen.getByRole("button", { name: /批量删除/i }));
-
-    const dialog = screen.getByTestId("confirm-dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: /删除所选会话/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /再次点击删除/i }));
 
     await waitFor(() => {
-      expect(screen.queryByText("Alpha Session")).not.toBeInTheDocument();
+      expect(screen.queryAllByText("Alpha Session")).toHaveLength(0);
       expect(screen.queryByText("Beta Session")).not.toBeInTheDocument();
     });
 

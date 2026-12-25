@@ -1,6 +1,6 @@
 [package]
 name = "k-switch"
-version = "1.0.0"
+version = "1.0.1+6"
 description = "Stable provider switcher for Claude Code, Codex & Gemini CLI"
 authors = ["Jason Young"]
 license = "MIT"
@@ -20,6 +20,7 @@ default = []
 test-hooks = []
 
 [build-dependencies]
+serde_json = { version = "1.0", features = ["preserve_order"] }
 tauri-build = { version = "2.4.0", features = [] }
 
 [dependencies]

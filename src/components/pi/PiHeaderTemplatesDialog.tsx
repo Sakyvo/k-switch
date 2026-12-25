@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import {
   Dialog,
   DialogContent,
@@ -94,7 +94,6 @@ export function PiHeaderTemplatesDialog({
   const [paste, setPaste] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const errorRef = useRef<HTMLParagraphElement | null>(null);
 
@@ -213,16 +212,14 @@ export function PiHeaderTemplatesDialog({
     }
   };
 
-  const confirmDelete = async () => {
-    if (!pendingDelete) return;
+  const deleteTemplate = async (name: string) => {
     setBusy(true);
     try {
-      const snapshot = await templatesApi!.remove(pendingDelete);
+      const snapshot = await templatesApi!.remove(name);
       publish(snapshot.templates, snapshot.broken ?? null);
     } catch (cause) {
       setError(templateIssueMessage(String(cause), t));
     } finally {
-      setPendingDelete(null);
       setBusy(false);
     }
   };
@@ -310,16 +307,17 @@ export function PiHeaderTemplatesDialog({
                         >
                           <Copy className="h-4 w-4" />
                         </Button>
-                        <Button
+                        <ConfirmDeleteButton
                           variant="ghost"
                           size="icon"
                           aria-label={t("common.delete")}
                           title={t("common.delete")}
                           className="hover:bg-red-100 hover:text-red-500 dark:hover:bg-red-500/10 dark:hover:text-red-400"
-                          onClick={() => setPendingDelete(entry.name)}
+                          disabled={busy}
+                          onConfirm={() => void deleteTemplate(entry.name)}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </Button>
+                        </ConfirmDeleteButton>
                       </li>
                     ))}
                   </ul>
@@ -498,17 +496,6 @@ export function PiHeaderTemplatesDialog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <ConfirmDialog
-        isOpen={pendingDelete !== null}
-        zIndex="top"
-        title={t("pi.headerTemplates.deleteTitle")}
-        message={t("pi.headerTemplates.deleteMessage", {
-          name: pendingDelete ?? "",
-        })}
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={confirmDelete}
-      />
     </>
   );
 }

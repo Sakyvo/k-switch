@@ -353,9 +353,7 @@ describe("183 错误可见性", () => {
 
     setPiHeaderTemplatesDeleteFailure("generic");
     fireEvent.click(dlg().getByRole("button", { name: "common.delete" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "common.confirm" }),
-    );
+    fireEvent.click(await screen.getByRole("button", { name: "再次点击删除" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("pi.headerTemplates.errors.generic");
@@ -501,9 +499,7 @@ describe("183 错误滚动到可见", () => {
 
     setPiHeaderTemplatesDeleteFailure("generic");
     fireEvent.click(dlg().getByRole("button", { name: "common.delete" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "common.confirm" }),
-    );
+    fireEvent.click(await screen.getByRole("button", { name: "再次点击删除" }));
 
     await screen.findByRole("alert");
     await waitFor(() => expect(spy).toHaveBeenCalled());

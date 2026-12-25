@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 INPUTS = [
     "src",
     "package.json",
+    "release-version.json",
     "vite.config.ts",
     "tsconfig.json",
     "tsconfig.node.json",

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 /// 应用版本号（从 Cargo.toml 读取）
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const APP_VERSION: &str = env!("K_SWITCH_PRODUCT_VERSION");
 
 static APP_CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
 

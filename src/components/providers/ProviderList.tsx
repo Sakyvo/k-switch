@@ -88,7 +88,7 @@ export function ProviderList({
   onSetAsDefault,
 }: ProviderListProps) {
   const { t } = useTranslation();
-  const { checkProvider, isChecking } = useStreamCheck(appId);
+  const { checkProvider, isChecking, getTestStatus } = useStreamCheck(appId);
   const { sortedProviders, sensors, handleDragEnd } = useDragSort(
     providers,
     appId,
@@ -436,6 +436,7 @@ export function ProviderList({
                 onOpenWebsite={onOpenWebsite}
                 onTest={handleTest}
                 isTesting={isChecking(provider.id)}
+                testStatus={getTestStatus(provider.id)}
                 isProxyRunning={isProxyRunning}
                 isProxyTakeover={isProxyTakeover}
                 isAutoFailoverEnabled={isFailoverModeActive}
@@ -585,6 +586,7 @@ interface SortableProviderCardProps {
   onDuplicate: (provider: Provider) => void;
   onOpenWebsite: (url: string) => void;
   onTest?: (provider: Provider) => void;
+  testStatus?: "success" | "failure";
   isTesting: boolean;
   isProxyRunning: boolean;
   isProxyTakeover: boolean;

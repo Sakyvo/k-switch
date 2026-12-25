@@ -14,7 +14,7 @@ import { mergeDiscoveredMcp, type DiskMcpRow } from "@/hooks/useMcp.helpers";
 import type { AppId } from "@/lib/api/types";
 import type { McpServer } from "@/types";
 import McpFormModal from "./McpFormModal";
-import { ConfirmDialog } from "../ConfirmDialog";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import { Edit3, Trash2, ExternalLink } from "lucide-react";
 import { settingsApi } from "@/lib/api";
 import { mcpPresets } from "@/config/mcpPresets";
@@ -40,12 +40,6 @@ const UnifiedMcpPanel = React.forwardRef<
   const { t } = useTranslation();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [confirmDialog, setConfirmDialog] = useState<{
-    isOpen: boolean;
-    title: string;
-    message: string;
-    onConfirm: () => void;
-  } | null>(null);
 
   const { data: serversMap, isLoading: isLoadingServers } = useAllMcpServers();
   const { data: mcpVariants, isLoading: isDiscovering } =
@@ -132,30 +126,21 @@ const UnifiedMcpPanel = React.forwardRef<
     openImport: handleImport,
   }));
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     const row = serverEntries.find(([entryId]) => entryId === id)?.[1];
-    setConfirmDialog({
-      isOpen: true,
-      title: t("mcp.unifiedPanel.deleteServer"),
-      message: t("mcp.unifiedPanel.deleteConfirm", { id }),
-      onConfirm: async () => {
-        try {
-          if (!row) throw new Error("row not found");
-          await deleteVariantMutation.mutateAsync({
-            name: row.name,
-            contentHash: row.contentHash,
-            expected: row.configPaths.map(
-              (path, index) =>
-                [row.instanceApps[index], path] as [AppId, string],
-            ),
-          });
-          setConfirmDialog(null);
-          toast.success(t("common.success"), { closeButton: true });
-        } catch (error) {
-          toast.error(t("common.error"), { description: String(error) });
-        }
-      },
-    });
+    try {
+      if (!row) throw new Error("row not found");
+      await deleteVariantMutation.mutateAsync({
+        name: row.name,
+        contentHash: row.contentHash,
+        expected: row.configPaths.map(
+          (path, index) => [row.instanceApps[index], path] as [AppId, string],
+        ),
+      });
+      toast.success(t("common.success"), { closeButton: true });
+    } catch (error) {
+      toast.error(t("common.error"), { description: String(error) });
+    }
   };
 
   const handleCloseForm = () => {
@@ -246,16 +231,6 @@ const UnifiedMcpPanel = React.forwardRef<
             />
           );
         })()}
-
-      {confirmDialog && (
-        <ConfirmDialog
-          isOpen={confirmDialog.isOpen}
-          title={confirmDialog.title}
-          message={confirmDialog.message}
-          onConfirm={confirmDialog.onConfirm}
-          onCancel={() => setConfirmDialog(null)}
-        />
-      )}
     </div>
   );
 });
@@ -351,16 +326,16 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
         >
           <Edit3 size={14} />
         </Button>
-        <Button
+        <ConfirmDeleteButton
           type="button"
           variant="ghost"
           size="icon"
           className="h-7 w-7 hover:text-red-500 hover:bg-red-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
-          onClick={() => onDelete(id)}
+          onConfirm={() => void onDelete(id)}
           title={t("common.delete")}
         >
           <Trash2 size={14} />
-        </Button>
+        </ConfirmDeleteButton>
       </div>
     </ListItemRow>
   );

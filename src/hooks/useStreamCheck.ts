@@ -11,6 +11,9 @@ import { useResetCircuitBreaker } from "@/lib/query/failover";
 export function useStreamCheck(appId: AppId) {
   const { t } = useTranslation();
   const [checkingIds, setCheckingIds] = useState<Set<string>>(new Set());
+  const [testStatuses, setTestStatuses] = useState<
+    Map<string, "success" | "failure">
+  >(new Map());
   const resetCircuitBreaker = useResetCircuitBreaker();
 
   const checkProvider = useCallback(
@@ -22,6 +25,10 @@ export function useStreamCheck(appId: AppId) {
 
       try {
         const result = await streamCheckProvider(appId, providerId);
+
+        setTestStatuses((prev) =>
+          new Map(prev).set(providerId, result.success ? "success" : "failure"),
+        );
 
         if (result.status === "operational") {
           toast.success(
@@ -112,6 +119,7 @@ export function useStreamCheck(appId: AppId) {
 
         return result;
       } catch (e) {
+        setTestStatuses((prev) => new Map(prev).set(providerId, "failure"));
         toast.error(
           t("streamCheck.error", {
             providerName: providerName,
@@ -135,6 +143,10 @@ export function useStreamCheck(appId: AppId) {
     (providerId: string) => checkingIds.has(providerId),
     [checkingIds],
   );
+  const getTestStatus = useCallback(
+    (providerId: string) => testStatuses.get(providerId),
+    [testStatuses],
+  );
 
-  return { checkProvider, isChecking };
+  return { checkProvider, isChecking, getTestStatus };
 }

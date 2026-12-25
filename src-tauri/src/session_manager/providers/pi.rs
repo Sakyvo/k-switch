@@ -65,6 +65,12 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
     sessions
 }
 
+/// 超过此长度的头行只提取时间戳，不做完整 JSON 解析。
+///
+/// pi 的 jsonl 里最肥的是 `toolResult`，单行可达数百 KB，而扫描只需要
+/// `session` 头、时间戳与首条真人消息。
+const MAX_PARSED_LINE_BYTES: usize = 16 * 1024;
+
 fn parse_session_file(path: &Path) -> Option<SessionMeta> {
     let (head, tail) = read_head_tail_lines(path, 60, 10).ok()?;
 
@@ -78,6 +84,19 @@ fn parse_session_file(path: &Path) -> Option<SessionMeta> {
         if line.trim().is_empty() {
             continue;
         }
+
+        // 元数据齐了就不再结构解析剩余头行；巨型行同理。两者都只补时间戳。
+        let metadata_done = session_id.is_some() && cwd.is_some() && first_user_msg.is_some();
+        if metadata_done || line.len() > MAX_PARSED_LINE_BYTES {
+            if let Some(ts) = lightweight_timestamp(line) {
+                if first_ts.is_none() {
+                    first_ts = Some(ts);
+                }
+                last_ts = Some(ts);
+            }
+            continue;
+        }
+
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             continue;
         };
@@ -156,6 +175,32 @@ fn parse_session_file(path: &Path) -> Option<SessionMeta> {
         source_path: Some(source_path),
         resume_command,
     })
+}
+
+/// 从超长行里只取 `timestamp` 字段，避免把整行解析成 `Value`。
+///
+/// pi 的每行都是 `{"type":...,"timestamp":"<RFC3339>", ...}`，顶层字段在前，
+/// 因此第一个 `"timestamp"` 就是扫描需要的那一个。
+fn lightweight_timestamp(line: &str) -> Option<i64> {
+    const KEY: &str = "\"timestamp\"";
+    let after_key = &line[line.find(KEY)? + KEY.len()..];
+    let rest = after_key.trim_start().strip_prefix(':')?.trim_start();
+
+    let value = if let Some(inner) = rest.strip_prefix('"') {
+        let end = inner.find('"')?;
+        Value::String(inner[..end].to_string())
+    } else {
+        let end = rest
+            .find(|c: char| c == ',' || c == '}' || c.is_whitespace())
+            .unwrap_or(rest.len());
+        let raw = &rest[..end];
+        match raw.parse::<i64>() {
+            Ok(n) => Value::Number(n.into()),
+            Err(_) => Value::Number(serde_json::Number::from_f64(raw.parse::<f64>().ok()?)?),
+        }
+    };
+
+    parse_timestamp_to_ms(&value)
 }
 
 /// 目录名是 pi 自己的 cwd 转义形式,不可逆(`-` 同时代表分隔符与字面连字符),
@@ -504,6 +549,60 @@ mod tests {
         }
         f.flush().unwrap();
         path
+    }
+
+    #[test]
+    fn lightweight_timestamp_matches_full_parse() {
+        let padding = "x".repeat(MAX_PARSED_LINE_BYTES);
+        let line = format!(
+            r#"{{"type":"message","timestamp":"2026-09-25T09:02:47.471Z","message":{{"role":"toolResult","content":[{{"type":"text","text":"{padding}"}}]}}}}"#
+        );
+
+        let full = serde_json::from_str::<Value>(&line)
+            .expect("fixture parses")
+            .get("timestamp")
+            .and_then(parse_timestamp_to_ms);
+
+        assert!(line.len() > MAX_PARSED_LINE_BYTES);
+        assert_eq!(full, lightweight_timestamp(&line));
+    }
+
+    #[test]
+    fn numeric_timestamp_is_extracted_without_full_parse() {
+        let padding = "x".repeat(MAX_PARSED_LINE_BYTES);
+        let line = format!(
+            r#"{{"type":"message","timestamp":1789000000000,"message":{{"role":"toolResult","text":"{padding}"}}}}"#
+        );
+
+        assert_eq!(lightweight_timestamp(&line), Some(1_789_000_000_000));
+    }
+
+    #[test]
+    fn giant_tool_result_line_does_not_disturb_metadata() {
+        let dir = tempdir().expect("tempdir");
+        let padding = "y".repeat(MAX_PARSED_LINE_BYTES * 2);
+        let giant = format!(
+            r#"{{"type":"message","timestamp":"2026-09-25T10:00:00.000Z","message":{{"role":"toolResult","content":[{{"type":"text","text":"{padding}"}}]}}}}"#
+        );
+        let path = write_session(
+            dir.path(),
+            "2026-09-25T09-02-47-471Z_abc.jsonl",
+            &[
+                r#"{"type":"session","id":"abc","cwd":"K:\\Projects\\dev\\k-switch","timestamp":"2026-09-25T09:02:47.471Z"}"#,
+                r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"real question"}]},"timestamp":"2026-09-25T09:02:48.000Z"}"#,
+                giant.as_str(),
+            ],
+        );
+
+        let meta = parse_session_file(&path).expect("session parses");
+        assert_eq!(meta.session_id, "abc");
+        assert_eq!(meta.title.as_deref(), Some("real question"));
+        assert_eq!(
+            meta.project_dir.as_deref(),
+            Some(r"K:\Projects\dev\k-switch")
+        );
+        assert_eq!(meta.created_at, Some(1_790_326_967_471));
+        assert_eq!(meta.last_active_at, Some(1_790_330_400_000));
     }
 
     #[test]

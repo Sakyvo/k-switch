@@ -350,9 +350,16 @@ export function PiProviderFormPanel({
               <PiHeadersEditor rows={headers} onChange={setHeaders} />
               {headersIssue && (
                 <p role="alert" className="text-xs text-destructive">
-                  {t(`pi.headerTemplates.errors.${headersIssue.code}`, {
-                    row: headersIssue.row,
-                  })}
+                  {t(
+                    `pi.headerTemplates.errors.${
+                      headersIssue.code === "invalidName"
+                        ? "headerNameInvalid"
+                        : headersIssue.code === "invalidValue"
+                          ? "headerValueInvalid"
+                          : "headerDuplicate"
+                    }`,
+                    { row: headersIssue.row },
+                  )}
                 </p>
               )}
             </div>

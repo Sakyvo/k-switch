@@ -99,6 +99,7 @@ export function WindowSettings({
           icon={<AppWindow className="h-4 w-4 text-primary" />}
           title={t("settings.minimizeToTray")}
           description={t("settings.minimizeToTrayDescription")}
+          switchThumbClassName="dark:bg-black"
           checked={settings.minimizeToTrayOnClose}
           onCheckedChange={(value) =>
             onChange({ minimizeToTrayOnClose: value })

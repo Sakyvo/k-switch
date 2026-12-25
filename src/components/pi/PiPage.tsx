@@ -104,9 +104,6 @@ const PiPage = forwardRef<PiPageHandle>(function PiPage(_, ref) {
   );
   /** 本次表单编辑的原始键；null = 新增或复制（添加新供应商） */
   const [formOriginalKey, setFormOriginalKey] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<PiProviderEntry | null>(
-    null,
-  );
   // 096: 复制前确认;确认后直接写盘,不开表单
   const [duplicateTarget, setDuplicateTarget] =
     useState<PiProviderEntry | null>(null);
@@ -275,19 +272,6 @@ const PiPage = forwardRef<PiPageHandle>(function PiPage(_, ref) {
     }
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    try {
-      await piApi.deleteProvider(deleteTarget.key);
-      await invalidate();
-      toast.success(t("pi.providerDeleted"));
-    } catch (error) {
-      toast.error(String(error));
-    } finally {
-      setDeleteTarget(null);
-    }
-  };
-
   if (isError) {
     return (
       <div role="alert" className="pt-6 text-sm text-destructive">
@@ -391,7 +375,15 @@ const PiPage = forwardRef<PiPageHandle>(function PiPage(_, ref) {
                         key={entry.key}
                         entry={entry}
                         onEdit={openEdit}
-                        onDelete={setDeleteTarget}
+                        onDelete={async (target) => {
+                          try {
+                            await piApi.deleteProvider(target.key);
+                            await invalidate();
+                            toast.success(t("pi.providerDeleted"));
+                          } catch (error) {
+                            toast.error(String(error));
+                          }
+                        }}
                         onDuplicate={openDuplicate}
                         onOpenWebsite={openWebsite}
                       />
@@ -411,15 +403,6 @@ const PiPage = forwardRef<PiPageHandle>(function PiPage(_, ref) {
         originalKey={formOriginalKey}
         existingKeys={providers.map((p) => p.key)}
         onSave={saveProvider}
-      />
-
-      <ConfirmDialog
-        isOpen={deleteTarget !== null}
-        title={t("pi.deleteTitle")}
-        message={t("pi.deleteConfirm", { key: deleteTarget?.key ?? "" })}
-        confirmText={t("common.delete")}
-        onConfirm={() => void confirmDelete()}
-        onCancel={() => setDeleteTarget(null)}
       />
 
       <ConfirmDialog

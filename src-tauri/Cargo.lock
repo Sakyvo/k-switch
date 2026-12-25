@@ -2650,7 +2650,7 @@ dependencies = [
 
 [[package]]
 name = "k-switch"
-version = "1.0.0"
+version = "1.0.1+6"
 dependencies = [
  "anyhow",
  "arboard",

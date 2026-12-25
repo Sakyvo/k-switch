@@ -176,7 +176,7 @@ describe("PiModelsEditor 行内编辑（074）", () => {
     expect(appended[0].input).toContain("image");
   });
 
-  it("删除模型先弹确认,取消不删除", () => {
+  it("删除模型首次点击只加深按钮,未二次点击不删除", () => {
     const onChange = vi.fn();
     render(
       <PiModelsEditor
@@ -187,11 +187,10 @@ describe("PiModelsEditor 行内编辑（074）", () => {
     );
 
     fireEvent.click(screen.getAllByLabelText("pi.model.delete")[0]);
-    // 确认弹窗出现(单一确认语义)
-    expect(screen.getByText("pi.model.deleteConfirmText")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText("common.cancel"));
     expect(onChange).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "再次点击删除" }),
+    ).toBeInTheDocument();
   });
 
   it("确认后才移除该模型", () => {
@@ -205,7 +204,7 @@ describe("PiModelsEditor 行内编辑（074）", () => {
     );
 
     fireEvent.click(screen.getAllByLabelText("pi.model.delete")[0]);
-    fireEvent.click(screen.getByText("common.delete"));
+    fireEvent.click(screen.getByRole("button", { name: "再次点击删除" }));
 
     const next = onChange.mock.calls.at(-1)![0] as Array<{ id: string }>;
     expect(next.map((m) => m.id)).toEqual(["m-2"]);

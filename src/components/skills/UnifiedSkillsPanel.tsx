@@ -37,6 +37,7 @@ import {
 } from "@/hooks/useSkills.helpers";
 import type { ConflictResolution, SkillLocationId } from "@/lib/api/skills";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import { settingsApi, skillsApi } from "@/lib/api";
 import { toast } from "sonner";
 import { SKILLS_APP_IDS } from "@/config/appConfig";
@@ -221,36 +222,21 @@ const UnifiedSkillsPanel = React.forwardRef<
     await distribute("keepDestination");
   };
 
-  const handleUninstall = (skill: DiskSkillRow) => {
-    setConfirmDialog({
-      isOpen: true,
-      title: t("skills.uninstall"),
-      message: t("skills.uninstallConfirm", { name: skill.name }),
-      onConfirm: async () => {
-        try {
-          // 构建 skillKey 用于更新 discoverable 缓存
-          const installName =
-            skill.directory.split(/[/\\]/).pop()?.toLowerCase() ||
-            skill.directory.toLowerCase();
-          const skillKey = `${installName}:${skill.repoOwner?.toLowerCase() || ""}:${skill.repoName?.toLowerCase() || ""}`;
-
-          void skillKey;
-          const result = await deleteVariantMutation.mutateAsync({
-            contentHash: skill.contentHash,
-            paths: skill.paths,
-          });
-          setConfirmDialog(null);
-          toast.success(t("skills.uninstallSuccess", { name: skill.name }), {
-            description: result.backupDir
-              ? t("skills.backup.location", { path: result.backupDir })
-              : undefined,
-            closeButton: true,
-          });
-        } catch (error) {
-          toast.error(t("common.error"), { description: String(error) });
-        }
-      },
-    });
+  const handleUninstall = async (skill: DiskSkillRow) => {
+    try {
+      const result = await deleteVariantMutation.mutateAsync({
+        contentHash: skill.contentHash,
+        paths: skill.paths,
+      });
+      toast.success(t("skills.uninstallSuccess", { name: skill.name }), {
+        description: result.backupDir
+          ? t("skills.backup.location", { path: result.backupDir })
+          : undefined,
+        closeButton: true,
+      });
+    } catch (error) {
+      toast.error(t("common.error"), { description: String(error) });
+    }
   };
 
   const handleOpenImport = async () => {
@@ -388,35 +374,21 @@ const UnifiedSkillsPanel = React.forwardRef<
     }
   };
 
-  const handleDeleteBackup = (backup: SkillBackupEntry) => {
-    setConfirmDialog({
-      isOpen: true,
-      title: t("skills.restoreFromBackup.deleteConfirmTitle"),
-      message: t("skills.restoreFromBackup.deleteConfirmMessage", {
-        name: backup.skill.name,
-      }),
-      confirmText: t("skills.restoreFromBackup.delete"),
-      variant: "destructive",
-      onConfirm: async () => {
-        try {
-          await deleteBackupMutation.mutateAsync(backup.backupId);
-          await refetchSkillBackups();
-          setConfirmDialog(null);
-          toast.success(
-            t("skills.restoreFromBackup.deleteSuccess", {
-              name: backup.skill.name,
-            }),
-            {
-              closeButton: true,
-            },
-          );
-        } catch (error) {
-          toast.error(t("skills.restoreFromBackup.deleteFailed"), {
-            description: String(error),
-          });
-        }
-      },
-    });
+  const handleDeleteBackup = async (backup: SkillBackupEntry) => {
+    try {
+      await deleteBackupMutation.mutateAsync(backup.backupId);
+      await refetchSkillBackups();
+      toast.success(
+        t("skills.restoreFromBackup.deleteSuccess", {
+          name: backup.skill.name,
+        }),
+        { closeButton: true },
+      );
+    } catch (error) {
+      toast.error(t("skills.restoreFromBackup.deleteFailed"), {
+        description: String(error),
+      });
+    }
   };
 
   React.useImperativeHandle(ref, () => ({
@@ -536,7 +508,7 @@ const UnifiedSkillsPanel = React.forwardRef<
                     updateSkillMutation.variables === skill.id
                   }
                   onToggleApp={handleToggleApp}
-                  onUninstall={() => handleUninstall(skill)}
+                  onUninstall={() => void handleUninstall(skill)}
                   onUpdate={() => handleUpdateSkill(skill)}
                   isLast={index === skills.length - 1}
                 />
@@ -814,16 +786,16 @@ const RestoreSkillsDialog: React.FC<RestoreSkillsDialogProps> = ({
                           ? t("skills.restoreFromBackup.restoring")
                           : t("skills.restoreFromBackup.restore")}
                       </Button>
-                      <Button
+                      <ConfirmDeleteButton
                         type="button"
                         variant="destructive"
-                        onClick={() => onDelete(backup)}
+                        onConfirm={() => void onDelete(backup)}
                         disabled={isRestoring || isDeleting}
                       >
                         {isDeleting
                           ? t("skills.restoreFromBackup.deleting")
                           : t("skills.restoreFromBackup.delete")}
-                      </Button>
+                      </ConfirmDeleteButton>
                     </div>
                   </div>
                 </div>

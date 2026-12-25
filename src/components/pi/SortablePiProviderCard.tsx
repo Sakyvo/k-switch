@@ -6,6 +6,7 @@ import { Copy, GripVertical, SquarePen, Trash2 } from "lucide-react";
 
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { cn } from "@/lib/utils";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import { deriveWebsiteUrl } from "@/lib/websiteUrl";
 import type { PiProviderEntry } from "@/lib/api/pi";
 
@@ -135,9 +136,10 @@ export function SortablePiProviderCard({
           >
             <Copy className="h-4 w-4" />
           </button>
-          <button
-            type="button"
-            onClick={() => onDelete(entry)}
+          <ConfirmDeleteButton
+            size="icon"
+            variant="ghost"
+            onConfirm={() => onDelete(entry)}
             title={t("common.delete")}
             className={cn(
               iconButtonClass,
@@ -145,7 +147,7 @@ export function SortablePiProviderCard({
             )}
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </ConfirmDeleteButton>
         </div>
       </div>
     </div>

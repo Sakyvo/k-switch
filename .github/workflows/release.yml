@@ -29,6 +29,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Setup version check Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Verify explicit public version identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/release_version.py --mode public-release --validate-public-tag "$GITHUB_REF_NAME" --verify-candidate-sources
+          CONFIG_FILE="$RUNNER_TEMP/k-switch-version-config.json"
+          python scripts/release_version.py --mode public-release --format tauri-config > "$CONFIG_FILE"
+          echo "TAURI_VERSION_CONFIG=$CONFIG_FILE" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=$(python scripts/release_version.py --mode public-release --format json | python -c 'import json,sys; print(json.load(sys.stdin)["productVersion"])')" >> "$GITHUB_ENV"
+
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
@@ -168,14 +183,14 @@ jobs:
           set -euo pipefail
           if [[ "$MACOS_SIGNING_MODE" == "unsigned" ]]; then
             echo "Building unsigned universal macOS app"
-            pnpm tauri build --target universal-apple-darwin --no-sign
+            pnpm tauri build --config "$TAURI_VERSION_CONFIG" --target universal-apple-darwin --no-sign --ignore-version-mismatches
             exit 0
           fi
 
           max_attempts=3
           for attempt in $(seq 1 "$max_attempts"); do
             echo "=== signed macOS build/notarization attempt ${attempt}/${max_attempts} ==="
-            if pnpm tauri build --target universal-apple-darwin; then
+            if pnpm tauri build --config "$TAURI_VERSION_CONFIG" --target universal-apple-darwin --ignore-version-mismatches; then
               echo "✅ signed macOS build/notarization succeeded"
               exit 0
             fi
@@ -192,11 +207,11 @@ jobs:
 
       - name: Build Tauri App (Windows)
         if: runner.os == 'Windows'
-        run: pnpm tauri build
+        run: pnpm tauri build --config "${{ env.TAURI_VERSION_CONFIG }}" --ignore-version-mismatches
 
       - name: Build Tauri App (Linux)
         if: runner.os == 'Linux'
-        run: pnpm tauri build --bundles appimage,deb,rpm
+        run: pnpm tauri build --config "${{ env.TAURI_VERSION_CONFIG }}" --bundles appimage,deb,rpm --ignore-version-mismatches
 
       - name: Prepare macOS Assets
         if: runner.os == 'macOS'
@@ -207,7 +222,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          VERSION="${GITHUB_REF_NAME}"
+          VERSION="v${RELEASE_VERSION}"
           APP_DIR=".target/cargo/universal-apple-darwin/release/bundle/macos"
           APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d -print -quit)
 
@@ -343,7 +358,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          $VERSION = $env:GITHUB_REF_NAME  # e.g., v3.5.0
+          $VERSION = "v$env:RELEASE_VERSION"
           # 打包 MSI 安装器
           $msi = Get-ChildItem -Path '.target/cargo/release/bundle/msi' -Recurse -Include *.msi -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($null -eq $msi) {
@@ -387,7 +402,7 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p release-assets
-          VERSION="${GITHUB_REF_NAME}"  # e.g., v3.5.0
+          VERSION="v${RELEASE_VERSION}"
           ARCH="${{ matrix.arch || 'x86_64' }}"
           # AppImage
           APPIMAGE=$(find .target/cargo/release/bundle -name "*.AppImage" | head -1 || true)
@@ -424,7 +439,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ env.RELEASE_VERSION }}
         run: |
           set -euo pipefail
           APP_PATH=$(find .target/cargo/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name "*.app" -type d -print -quit)
@@ -466,6 +481,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup version check Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Verify release base version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/release_version.py --mode public-release --validate-public-tag "$GITHUB_REF_NAME" --verify-candidate-sources
+          echo "RELEASE_VERSION=$(python scripts/release_version.py --mode public-release --format json | python -c 'import json,sys; print(json.load(sys.stdin)["productVersion"])')" >> "$GITHUB_ENV"
+
       - name: Download built release artifacts
         uses: actions/download-artifact@v8
         with:
@@ -483,10 +513,10 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
-          name: K-Switch ${{ github.ref_name }}
+          name: K-Switch ${{ env.RELEASE_VERSION }}
           prerelease: false
           body: |
-            ## K-Switch ${{ github.ref_name }}
+            ## K-Switch ${{ env.RELEASE_VERSION }}
 
             **K-Switch like the Kaiserreich.**
 
@@ -498,10 +528,10 @@ jobs:
 
             ### Download
 
-            - **macOS**: `K-Switch-${{ github.ref_name }}-macOS.dmg` or `K-Switch-${{ github.ref_name }}-macOS.zip`. If this build is unsigned, open it from Finder by Control-clicking the app, choosing **Open**, then confirming **Open**.
-            - **Windows**: `K-Switch-${{ github.ref_name }}-Windows.msi` or `K-Switch-${{ github.ref_name }}-Windows-Portable.zip`
-            - **Linux (x86_64)**: `K-Switch-${{ github.ref_name }}-Linux-x86_64.AppImage` / `.deb` / `.rpm`
-            - **Linux (ARM64)**: `K-Switch-${{ github.ref_name }}-Linux-arm64.AppImage` / `.deb` / `.rpm`
+            - **macOS**: `K-Switch-${{ env.RELEASE_VERSION }}-macOS.dmg` or `K-Switch-${{ env.RELEASE_VERSION }}-macOS.zip`. If this build is unsigned, open it from Finder by Control-clicking the app, choosing **Open**, then confirming **Open**.
+            - **Windows**: `K-Switch-${{ env.RELEASE_VERSION }}-Windows.msi` or `K-Switch-${{ env.RELEASE_VERSION }}-Windows-Portable.zip`
+            - **Linux (x86_64)**: `K-Switch-${{ env.RELEASE_VERSION }}-Linux-x86_64.AppImage` / `.deb` / `.rpm`
+            - **Linux (ARM64)**: `K-Switch-${{ env.RELEASE_VERSION }}-Linux-arm64.AppImage` / `.deb` / `.rpm`
 
             ### 中文
 
@@ -515,10 +545,10 @@ jobs:
 
             ### 下载
 
-            - **macOS**：`K-Switch-${{ github.ref_name }}-macOS.dmg` 或 `K-Switch-${{ github.ref_name }}-macOS.zip`。如果本次构建未签名，请在 Finder 中按住 Control 并点击应用，选择 **打开**，再确认一次 **打开**。
-            - **Windows**：`K-Switch-${{ github.ref_name }}-Windows.msi` 或 `K-Switch-${{ github.ref_name }}-Windows-Portable.zip`
-            - **Linux (x86_64)**：`K-Switch-${{ github.ref_name }}-Linux-x86_64.AppImage` / `.deb` / `.rpm`
-            - **Linux (ARM64)**：`K-Switch-${{ github.ref_name }}-Linux-arm64.AppImage` / `.deb` / `.rpm`
+            - **macOS**：`K-Switch-${{ env.RELEASE_VERSION }}-macOS.dmg` 或 `K-Switch-${{ env.RELEASE_VERSION }}-macOS.zip`。如果本次构建未签名，请在 Finder 中按住 Control 并点击应用，选择 **打开**，再确认一次 **打开**。
+            - **Windows**：`K-Switch-${{ env.RELEASE_VERSION }}-Windows.msi` 或 `K-Switch-${{ env.RELEASE_VERSION }}-Windows-Portable.zip`
+            - **Linux (x86_64)**：`K-Switch-${{ env.RELEASE_VERSION }}-Linux-x86_64.AppImage` / `.deb` / `.rpm`
+            - **Linux (ARM64)**：`K-Switch-${{ env.RELEASE_VERSION }}-Linux-arm64.AppImage` / `.deb` / `.rpm`
 
             ---
 

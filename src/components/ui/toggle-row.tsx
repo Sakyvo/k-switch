@@ -7,6 +7,7 @@ export interface ToggleRowProps {
   checked: boolean;
   onCheckedChange: (value: boolean) => void;
   disabled?: boolean;
+  switchThumbClassName?: string;
   /** 188：渲染在开关左侧的附加操作（如齿轮入口） */
   action?: React.ReactNode;
 }
@@ -18,6 +19,7 @@ export function ToggleRow({
   checked,
   onCheckedChange,
   disabled,
+  switchThumbClassName,
   action,
 }: ToggleRowProps) {
   return (
@@ -39,6 +41,7 @@ export function ToggleRow({
           checked={checked}
           onCheckedChange={onCheckedChange}
           disabled={disabled}
+          thumbClassName={switchThumbClassName}
           aria-label={title}
         />
       </div>

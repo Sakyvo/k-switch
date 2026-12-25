@@ -19,6 +19,15 @@ describe("NSIS installer completion flow", () => {
     expect(template).toContain('!include "utils.nsh"');
   });
 
+  it("defaults upgrades to keeping the existing installation", () => {
+    expect(template).toContain('StrCpy $R3 "$(dontUninstall)"');
+    expect(template).toMatch(
+      /\$\{ElseIf\} \$R0 = 1\s+SendMessage \$R3 \$\{BM_SETCHECK\} \$\{BST_CHECKED\} 0/,
+    );
+    expect(template).toContain("${If} $ReinstallPageCheck = 1");
+    expect(template).toContain("${ElseIf} $ReinstallPageCheck = 2");
+  });
+
   it("continues directly to the finish page after installation", () => {
     expect(template).toContain("!insertmacro MUI_PAGE_INSTFILES");
     expect(template).toContain("!insertmacro MUI_PAGE_FINISH");

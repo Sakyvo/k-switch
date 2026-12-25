@@ -264,13 +264,16 @@ Function PageReinstall
     !endif
     ${NSD_OnClick} $R3 PageReinstallUpdateSelection
 
-    ; Check the first radio button if this the first time
-    ; we enter this page or if the second button wasn't
-    ; selected the last time we were on this page
-    ${If} $ReinstallPageCheck <> 2
+    ; Restore the user's previous selection when returning to this page.
+    ; On the first visit, upgrades default to keeping the existing installation.
+    ${If} $ReinstallPageCheck = 1
       SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
-    ${Else}
+    ${ElseIf} $ReinstallPageCheck = 2
       SendMessage $R3 ${BM_SETCHECK} ${BST_CHECKED} 0
+    ${ElseIf} $R0 = 1
+      SendMessage $R3 ${BM_SETCHECK} ${BST_CHECKED} 0
+    ${Else}
+      SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
     ${EndIf}
 
     ${NSD_SetFocus} $R2

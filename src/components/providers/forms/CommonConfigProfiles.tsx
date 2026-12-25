@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import JsonEditor from "@/components/JsonEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,7 +59,6 @@ export function CommonConfigProfiles({
     string | null
   >(null);
   const [pendingCreate, setPendingCreate] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   /** 弹窗内当前查看的档案类别（兼作新建种子类型）；从哪个入口进入就先显示哪类 */
   const [activeKind, setActiveKind] = useState<"global" | "provider">("global");
   /** 脏草稿下切换类别时的挂起目标 */
@@ -259,7 +259,6 @@ export function CommonConfigProfiles({
       const next = remaining[0];
       if (next) selectManagedProfile(next);
       else setManagedProfileId(null);
-      setShowDeleteConfirm(false);
       toast.success(t("commonConfigProfiles.deleted"));
     } catch (error) {
       toast.error(
@@ -399,18 +398,18 @@ export function CommonConfigProfiles({
         onClose={requestManagerClose}
         footer={
           <div className="flex w-full items-center justify-between gap-3">
-            <Button
+            <ConfirmDeleteButton
               type="button"
               variant="outline"
               className="text-destructive hover:text-destructive"
               disabled={
                 !managedProfile || managedProfile.isDefault || isDeleting
               }
-              onClick={() => setShowDeleteConfirm(true)}
+              onConfirm={() => void deleteManagedProfile()}
             >
               <Trash2 className="mr-2 h-4 w-4" />
               {t("commonConfigProfiles.delete")}
-            </Button>
+            </ConfirmDeleteButton>
             <div className="flex items-center gap-3">
               <Button
                 type="button"
@@ -608,18 +607,6 @@ export function CommonConfigProfiles({
           setPendingCreate(false);
           setPendingKind(null);
         }}
-      />
-      <ConfirmDialog
-        isOpen={showDeleteConfirm}
-        variant="destructive"
-        zIndex="top"
-        title={t("commonConfigProfiles.deleteTitle")}
-        message={t("commonConfigProfiles.deleteMessage", {
-          name: managedProfile?.name ?? "",
-        })}
-        confirmText={t("commonConfigProfiles.delete")}
-        onConfirm={() => void deleteManagedProfile()}
-        onCancel={() => setShowDeleteConfirm(false)}
       />
     </>
   );

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Edit2, Trash2, RefreshCw, Globe, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { deriveUniversalIcon } from "@/utils/providerIcon";
 import type { UniversalProvider } from "@/types";
@@ -78,15 +79,15 @@ export function UniversalProviderCard({
           >
             <Edit2 className="h-4 w-4" />
           </Button>
-          <Button
+          <ConfirmDeleteButton
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-destructive hover:text-destructive"
-            onClick={() => onDelete(provider.id)}
+            onConfirm={() => onDelete(provider.id)}
             title={t("common.delete", { defaultValue: "删除" })}
           >
             <Trash2 className="h-4 w-4" />
-          </Button>
+          </ConfirmDeleteButton>
         </div>
       </div>
 

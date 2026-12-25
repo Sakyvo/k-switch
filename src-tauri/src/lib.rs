@@ -30,6 +30,18 @@ mod official_migration;
 mod openclaw_config;
 mod opencode_config;
 mod panic_hook;
+pub mod product_version;
+
+#[cfg(test)]
+mod product_version_build_tests {
+    #[test]
+    fn compiled_product_version_matches_the_selected_mode() {
+        if let Some(expected) = option_env!("K_SWITCH_EXPECTED_PRODUCT_VERSION") {
+            assert_eq!(env!("K_SWITCH_PRODUCT_VERSION"), expected);
+        }
+    }
+}
+
 pub mod pi_header_templates;
 pub mod pi_models;
 pub mod pi_profile_catalog;
@@ -1030,6 +1042,14 @@ pub fn run() {
             }
             // 将同一个实例注入到全局状态，避免重复创建导致的不一致
             app.manage(app_state);
+
+            // 会话扫描缓存（`.docs/spec/session-scan-cache.md`）：启动后延迟预热，
+            // 把 pi 目录的冷盘扫描成本从用户点击上挪开。
+            {
+                let session_cache = Arc::new(crate::session_manager::cache::SessionScanCache::default());
+                app.manage(session_cache.clone());
+                commands::spawn_prewarm(app.handle().clone(), session_cache);
+            }
 
             // 从数据库加载日志配置并应用
             {

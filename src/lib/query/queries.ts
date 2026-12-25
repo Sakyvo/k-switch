@@ -85,7 +85,10 @@ export const useSessionsQuery = () => {
   return useQuery<SessionMeta[]>({
     queryKey: ["sessions"],
     queryFn: async () => sessionsApi.list(),
-    staleTime: 30 * 1000,
+    // 扫描缓存由后端持有（`.docs/spec/session-scan-cache.md`）：
+    // 窗口聚焦不能触发整份重扫，过期刷新交给后端后台线程 + 事件。
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 };
 

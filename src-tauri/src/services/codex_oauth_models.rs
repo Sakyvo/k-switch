@@ -10,7 +10,7 @@ use std::time::Duration;
 const CODEX_OAUTH_MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
 const CODEX_OAUTH_FETCH_TIMEOUT_SECS: u64 = 15;
 const ERROR_BODY_MAX_CHARS: usize = 512;
-const CODEX_OAUTH_CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const CODEX_OAUTH_CLIENT_VERSION: &str = env!("K_SWITCH_PRODUCT_VERSION");
 
 pub async fn fetch_models_with_token(
     token: &str,

@@ -1,8 +1,8 @@
 # 交付物与契约守门校验（契约见 .docs/build-output.md）
 # 校验：delivery.json 清单与主入口一致性（含 SHA-256）、交付目录、聚合快捷方式、
 #       ignore 规则、无遗留输出根、活跃文档无陈旧输出指引。
-# 用法: scripts/verify.ps1 [-PrimaryEntry .target/.distribution/app/k-switch.exe]
-param([string] $PrimaryEntry = '.target/.distribution/app/k-switch.exe')
+# 用法: scripts/verify.ps1 [-PrimaryEntry !delivery/app/k-switch.exe]
+param([string] $PrimaryEntry = '!delivery/app/k-switch.exe')
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -62,7 +62,8 @@ try {
 
     # 7. ignore 规则覆盖 .target
     $gitignore = Get-Content .gitignore -Raw
-    if ($gitignore -notmatch '(?m)^[.]target/??$') { Fail '.gitignore does not ignore .target/' } else { OK '.target ignored' }
+    if ($gitignore -notmatch '(?m)^[.]target/?
+?$') { Fail '.gitignore does not ignore .target/' } else { OK '.target ignored' }
 
     # 8. 活跃文档无陈旧命名/路径（历史归档/早批 PRD 除外）
     $stale = git grep -n -I -E 'cc-switch-lite\.exe|ccswitch\.lite|ccswitch-lite' -- .docs/build-output.md package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml flatpak .github/workflows 2>$null

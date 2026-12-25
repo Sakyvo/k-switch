@@ -3,14 +3,6 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Pencil, RotateCcw, Check, X, Download, Trash2 } from "lucide-react";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -18,6 +10,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useBackupManager } from "@/hooks/useBackupManager";
@@ -80,7 +81,6 @@ export function BackupListSection({
     isDeleting,
   } = useBackupManager();
   const [confirmFilename, setConfirmFilename] = useState<string | null>(null);
-  const [deleteFilename, setDeleteFilename] = useState<string | null>(null);
   const [editingFilename, setEditingFilename] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
 
@@ -121,11 +121,9 @@ export function BackupListSection({
     setEditValue("");
   };
 
-  const handleDelete = async () => {
-    if (!deleteFilename) return;
+  const handleDelete = async (filename: string) => {
     try {
-      await remove(deleteFilename);
-      setDeleteFilename(null);
+      await remove(filename);
       toast.success(
         t("settings.backupManager.deleteSuccess", {
           defaultValue: "Backup deleted",
@@ -370,18 +368,18 @@ export function BackupListSection({
                     >
                       <Pencil className="h-3 w-3" />
                     </Button>
-                    <Button
+                    <ConfirmDeleteButton
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-destructive hover:text-destructive"
-                      onClick={() => setDeleteFilename(backup.filename)}
+                      onConfirm={() => void handleDelete(backup.filename)}
                       disabled={isRestoring || isDeleting}
                       title={t("settings.backupManager.delete", {
                         defaultValue: "Delete",
                       })}
                     >
                       <Trash2 className="h-3 w-3" />
-                    </Button>
+                    </ConfirmDeleteButton>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -440,50 +438,6 @@ export function BackupListSection({
                   })
                 : t("settings.backupManager.restore", {
                     defaultValue: "Restore",
-                  })}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog
-        open={!!deleteFilename}
-        onOpenChange={(open) => !open && setDeleteFilename(null)}
-      >
-        <DialogContent className="max-w-md" zIndex="alert">
-          <DialogHeader>
-            <DialogTitle>
-              {t("settings.backupManager.deleteConfirmTitle", {
-                defaultValue: "Confirm Delete",
-              })}
-            </DialogTitle>
-            <DialogDescription>
-              {t("settings.backupManager.deleteConfirmMessage", {
-                defaultValue:
-                  "This backup will be permanently deleted. This action cannot be undone.",
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setDeleteFilename(null)}
-              disabled={isDeleting}
-            >
-              {t("common.cancel", { defaultValue: "Cancel" })}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDelete}
-              disabled={isDeleting}
-            >
-              {isDeleting
-                ? t("settings.backupManager.deleting", {
-                    defaultValue: "Deleting...",
-                  })
-                : t("settings.backupManager.delete", {
-                    defaultValue: "Delete",
                   })}
             </Button>
           </DialogFooter>

@@ -13,8 +13,8 @@ export interface DeleteSessionResult extends DeleteSessionOptions {
 }
 
 export const sessionsApi = {
-  async list(): Promise<SessionMeta[]> {
-    return await invoke("list_sessions");
+  async list(force = false): Promise<SessionMeta[]> {
+    return await invoke("list_sessions", { force });
   },
 
   async getMessages(

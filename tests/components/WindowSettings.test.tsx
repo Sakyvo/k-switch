@@ -40,6 +40,15 @@ describe("WindowSettings tray left-click preference", () => {
     expect(onChange).toHaveBeenCalledWith({ trayMenuOnLeftClick: false });
   });
 
+  it("uses a pure-black thumb for the dark-mode minimize-to-tray switch", () => {
+    render(<WindowSettings settings={settings} onChange={vi.fn()} />);
+
+    const control = screen.getByRole("switch", {
+      name: "settings.minimizeToTray",
+    });
+    expect(control.querySelector("span")).toHaveClass("dark:bg-black");
+  });
+
   it("hides the unsupported preference on Linux", () => {
     platform.linux = true;
 

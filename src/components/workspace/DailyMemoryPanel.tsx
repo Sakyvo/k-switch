@@ -12,7 +12,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import MarkdownEditor from "@/components/MarkdownEditor";
 import {
   workspaceApi,
@@ -54,9 +54,6 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
   const [content, setContent] = useState("");
   const [loadingContent, setLoadingContent] = useState(false);
   const [saving, setSaving] = useState(false);
-
-  // Delete state
-  const [deletingFile, setDeletingFile] = useState<string | null>(null);
 
   // Search state
   const [searchTerm, setSearchTerm] = useState("");
@@ -247,35 +244,27 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
   }, [editingFile, content, t]);
 
   // Delete file
-  const handleDelete = useCallback(async () => {
-    if (!deletingFile) return;
-    try {
-      await workspaceApi.deleteDailyMemoryFile(deletingFile);
-      toast.success(t("workspace.dailyMemory.deleteSuccess"));
-      setDeletingFile(null);
-      // If we were editing this file, go back to list
-      if (editingFile === deletingFile) {
-        setEditingFile(null);
+  const handleDelete = useCallback(
+    async (filename: string) => {
+      try {
+        await workspaceApi.deleteDailyMemoryFile(filename);
+        toast.success(t("workspace.dailyMemory.deleteSuccess"));
+        // If we were editing this file, go back to list
+        if (editingFile === filename) {
+          setEditingFile(null);
+        }
+        await loadFiles();
+        // Re-trigger search if active
+        if (isSearchOpen && searchTerm.trim()) {
+          void executeSearch(searchTerm);
+        }
+      } catch (err) {
+        console.error("Failed to delete daily memory file:", err);
+        toast.error(t("workspace.dailyMemory.deleteFailed"));
       }
-      await loadFiles();
-      // Re-trigger search if active
-      if (isSearchOpen && searchTerm.trim()) {
-        void executeSearch(searchTerm);
-      }
-    } catch (err) {
-      console.error("Failed to delete daily memory file:", err);
-      toast.error(t("workspace.dailyMemory.deleteFailed"));
-      setDeletingFile(null);
-    }
-  }, [
-    deletingFile,
-    editingFile,
-    loadFiles,
-    t,
-    isSearchOpen,
-    searchTerm,
-    executeSearch,
-  ]);
+    },
+    [editingFile, loadFiles, t, isSearchOpen, searchTerm, executeSearch],
+  );
 
   // Back from edit mode to list mode — preserve search state
   const handleBackToList = useCallback(() => {
@@ -327,16 +316,6 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
             />
           )}
         </FullScreenPanel>
-
-        <ConfirmDialog
-          isOpen={!!deletingFile}
-          title={t("workspace.dailyMemory.confirmDeleteTitle")}
-          message={t("workspace.dailyMemory.confirmDeleteMessage", {
-            date: deletingFile?.replace(".md", "") ?? "",
-          })}
-          onConfirm={handleDelete}
-          onCancel={() => setDeletingFile(null)}
-        />
       </>
     );
   }
@@ -471,15 +450,20 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
                         </p>
                       )}
                     </div>
-                    <div
-                      className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeletingFile(result.filename);
+                    <ConfirmDeleteButton
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 text-muted-foreground hover:text-destructive"
+                      onConfirm={() => {
+                        void handleDelete(result.filename);
+                      }}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
                       }}
                     >
-                      <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive transition-colors" />
-                    </div>
+                      <Trash2 className="w-4 h-4" />
+                    </ConfirmDeleteButton>
                   </button>
                 ))}
               </div>
@@ -520,31 +504,26 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
                       </p>
                     )}
                   </div>
-                  <div
-                    className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeletingFile(file.filename);
+                  <ConfirmDeleteButton
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 text-muted-foreground hover:text-destructive"
+                    onConfirm={() => {
+                      void handleDelete(file.filename);
+                    }}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
                     }}
                   >
-                    <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive transition-colors" />
-                  </div>
+                    <Trash2 className="w-4 h-4" />
+                  </ConfirmDeleteButton>
                 </button>
               ))}
             </div>
           )}
         </div>
       </FullScreenPanel>
-
-      <ConfirmDialog
-        isOpen={!!deletingFile}
-        title={t("workspace.dailyMemory.confirmDeleteTitle")}
-        message={t("workspace.dailyMemory.confirmDeleteMessage", {
-          date: deletingFile?.replace(".md", "") ?? "",
-        })}
-        onConfirm={handleDelete}
-        onCancel={() => setDeletingFile(null)}
-      />
     </>
   );
 };

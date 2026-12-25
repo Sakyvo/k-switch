@@ -820,7 +820,7 @@ mod tests {
         let snapshot = futures::executor::block_on(refresh_with(true, paths, fake_fetcher(script)));
 
         assert_eq!(snapshot.source, "builtin", "无缓存时沿用内置");
-        assert_eq!(snapshot.entry_count, 30);
+        assert_eq!(snapshot.entry_count, 34);
         let error = snapshot.error.expect("应记录失败原因");
         assert!(error.contains("沿用本地版本"), "{error}");
         assert!(!dir.join(CATALOG_FILE_NAME).exists(), "失败不落盘");
@@ -939,7 +939,7 @@ mod tests {
     fn seed_has_schema_header_and_valid_rows() {
         let catalog = parse_catalog(SEED_MARKDOWN, CatalogSource::Builtin).unwrap();
         assert_eq!(catalog.schema, KNOWN_SCHEMA);
-        assert_eq!(catalog.entries.len(), 30, "种子应恰含 30 条（含通用设置）");
+        assert_eq!(catalog.entries.len(), 34, "种子应恰含 34 条（含通用设置）");
         assert_eq!(catalog.entries[0].keyword, DEFAULT_ROW_KEYWORD);
         assert_eq!(catalog.entries[0].context_window, Some(1_048_576));
         assert_eq!(catalog.entries[0].max_tokens, Some(131_072));
@@ -1023,7 +1023,7 @@ mod tests {
             &dir.join(CATALOG_META_FILE_NAME),
         );
         assert_eq!(state.catalog.source, CatalogSource::Builtin);
-        assert_eq!(state.catalog.entry_count(), 30);
+        assert_eq!(state.catalog.entry_count(), 34);
         assert!(state.error.is_none());
         assert!(state.last_fetched_at.is_none());
     }
@@ -1034,7 +1034,7 @@ mod tests {
         let cache = write(&dir, CATALOG_FILE_NAME, "| keyword |\n| --- |\n");
         let state = resolve(&cache, &dir.join(CATALOG_META_FILE_NAME));
         assert_eq!(state.catalog.source, CatalogSource::Builtin);
-        assert_eq!(state.catalog.entry_count(), 30);
+        assert_eq!(state.catalog.entry_count(), 34);
         let error = state.error.expect("应带错误原因");
         assert!(error.contains("回退内置版本"), "{error}");
     }

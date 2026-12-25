@@ -143,6 +143,7 @@ describe("SortablePiProviderCard", () => {
     expect(onDuplicate).toHaveBeenCalledWith(entry);
 
     fireEvent.click(screen.getByTitle("common.delete"));
+    fireEvent.click(screen.getByRole("button", { name: "再次点击删除" }));
     expect(onDelete).toHaveBeenCalledWith(entry);
   });
 });

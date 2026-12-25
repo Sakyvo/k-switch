@@ -42,24 +42,27 @@ describe("PiModelsEditor 行与操作图标", () => {
     expect(collapseBtn.querySelector(".lucide-chevron-down")).not.toBeNull();
   });
 
-  it("删除模型走二次确认 Dialog;确认后从列表移除", () => {
+  it("删除模型首次点击只加深按钮,二次点击后移除", () => {
     const onChange = vi.fn();
     renderEditor([{ id: "m1" }], onChange);
     fireEvent.click(screen.getByRole("button", { name: "pi.model.delete" }));
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByText("pi.deleteTitle")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
+    expect(
+      screen.getByRole("button", { name: "再次点击删除" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "再次点击删除" }));
     expect(onChange).toHaveBeenCalledWith([]);
   });
 
-  it("取消确认不会从列表移除", () => {
+  it("删除模型首次点击后不操作不会移除", () => {
     const onChange = vi.fn();
     renderEditor([{ id: "m1" }], onChange);
     fireEvent.click(
       screen.getAllByRole("button", { name: "pi.model.delete" })[0],
     );
-    expect(screen.getByText("pi.deleteTitle")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(
+      screen.getByRole("button", { name: "再次点击删除" }),
+    ).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
   });
 });

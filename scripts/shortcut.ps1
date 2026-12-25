@@ -11,9 +11,9 @@ $targetsDir = 'K:\Projects\distribution'
 $lnkName = 'k-switch.lnk'
 $lnkPath = Join-Path $targetsDir $lnkName
 
-# 快捷目标 = 项目分发区文件夹（.target/.distribution/）
-$targetDir = Join-Path $projectRoot '.target\.distribution'
-if (-not (Test-Path $targetDir)) { throw "distribution dir missing: $targetDir" }
+# 快捷目标 = 正式成品目录（!delivery/）
+$targetDir = Join-Path $projectRoot '!delivery'
+if (-not (Test-Path $targetDir)) { throw "delivery dir missing: $targetDir" }
 $entryAbs = if ($PrimaryEntry) { Join-Path $projectRoot $PrimaryEntry } else { $null }
 if ($entryAbs -and -not (Test-Path $entryAbs)) { throw "primary entry missing: $entryAbs" }
 
@@ -23,7 +23,7 @@ function New-ShortcutFile {
     $lnk = $ws.CreateShortcut($lnkPath)
     $lnk.TargetPath = $targetDir
     $lnk.WorkingDirectory = $projectRoot
-    $lnk.Description = 'K Switch distribution (.target/.distribution)'
+    $lnk.Description = 'K Switch delivery (!delivery)'
     $lnk.Save()
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "k-switch",
-  "version": "1.0.0",
+  "version": "1.0.1+6",
   "description": "A focused provider switcher and config-file manager for AI coding tools",
   "type": "module",
   "scripts": {

@@ -273,7 +273,7 @@ function App() {
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     provider: Provider;
-    action: "remove" | "delete" | "duplicate";
+    action: "duplicate";
   } | null>(null);
   const [envConflicts, setEnvConflicts] = useState<EnvConflict[]>([]);
   const [showEnvBanner, setShowEnvBanner] = useState(false);
@@ -751,45 +751,33 @@ function App() {
 
   const handleConfirmAction = async () => {
     if (!confirmAction) return;
-    const { provider, action } = confirmAction;
-
-    if (action === "duplicate") {
-      setConfirmAction(null);
-      await performDuplicateProvider(provider);
-      return;
-    }
-
-    if (action === "remove") {
-      // Remove from live config only (for additive mode apps like OpenCode/OpenClaw)
-      // Does NOT delete from database - provider remains in the list
-      await providersApi.removeFromLiveConfig(provider.id, activeApp);
-      // Invalidate queries to refresh the isInConfig state
-      if (activeApp === "opencode") {
-        await queryClient.invalidateQueries({
-          queryKey: ["opencodeLiveProviderIds"],
-        });
-      } else if (activeApp === "openclaw") {
-        await queryClient.invalidateQueries({
-          queryKey: openclawKeys.liveProviderIds,
-        });
-        await queryClient.invalidateQueries({
-          queryKey: openclawKeys.health,
-        });
-      } else if (activeApp === "hermes") {
-        await queryClient.invalidateQueries({
-          queryKey: hermesKeys.liveProviderIds,
-        });
-      }
-      toast.success(
-        t("notifications.removeFromConfigSuccess", {
-          defaultValue: "已从配置移除",
-        }),
-        { closeButton: true },
-      );
-    } else {
-      await deleteProvider(provider.id);
-    }
+    const { provider } = confirmAction;
     setConfirmAction(null);
+    await performDuplicateProvider(provider);
+  };
+
+  const removeProviderFromConfig = async (provider: Provider) => {
+    await providersApi.removeFromLiveConfig(provider.id, activeApp);
+    if (activeApp === "opencode") {
+      await queryClient.invalidateQueries({
+        queryKey: ["opencodeLiveProviderIds"],
+      });
+    } else if (activeApp === "openclaw") {
+      await queryClient.invalidateQueries({
+        queryKey: openclawKeys.liveProviderIds,
+      });
+      await queryClient.invalidateQueries({ queryKey: openclawKeys.health });
+    } else if (activeApp === "hermes") {
+      await queryClient.invalidateQueries({
+        queryKey: hermesKeys.liveProviderIds,
+      });
+    }
+    toast.success(
+      t("notifications.removeFromConfigSuccess", {
+        defaultValue: "已从配置移除",
+      }),
+      { closeButton: true },
+    );
   };
 
   const generateUniqueProviderCopyKey = (
@@ -1087,14 +1075,14 @@ function App() {
                           setEditingProvider(provider);
                         }}
                         onDelete={(provider) =>
-                          setConfirmAction({ provider, action: "delete" })
+                          void deleteProvider(provider.id)
                         }
                         onRemoveFromConfig={
                           activeApp === "opencode" ||
                           activeApp === "openclaw" ||
                           activeApp === "hermes"
                             ? (provider) =>
-                                setConfirmAction({ provider, action: "remove" })
+                                void removeProviderFromConfig(provider)
                             : undefined
                         }
                         onDisableOmo={
@@ -1644,26 +1632,12 @@ function App() {
 
       <ConfirmDialog
         isOpen={Boolean(confirmAction)}
-        title={
-          confirmAction?.action === "remove"
-            ? t("confirm.removeProvider")
-            : confirmAction?.action === "duplicate"
-              ? t("provider.duplicate")
-              : t("confirm.deleteProvider")
-        }
+        title={t("provider.duplicate")}
         message={
           confirmAction
-            ? confirmAction.action === "remove"
-              ? t("confirm.removeProviderMessage", {
-                  name: confirmAction.provider.name,
-                })
-              : confirmAction.action === "duplicate"
-                ? t("provider.confirmDuplicate", {
-                    name: confirmAction.provider.name,
-                  })
-                : t("confirm.deleteProviderMessage", {
-                    name: confirmAction.provider.name,
-                  })
+            ? t("provider.confirmDuplicate", {
+                name: confirmAction.provider.name,
+              })
             : ""
         }
         confirmText={t("common.confirm")}

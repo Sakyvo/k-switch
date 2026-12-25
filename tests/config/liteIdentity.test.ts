@@ -126,16 +126,16 @@ describe("K Switch identity", () => {
 
     expect(packageJson).toMatchObject({
       name: "k-switch",
-      version: "1.0.0",
+      version: "1.0.1+6",
     });
     expect(tauriConfig).toMatchObject({
       productName: "K Switch",
-      version: "1.0.0",
+      version: "1.0.1+6",
       identifier: "com.kswitch.app",
     });
     expect(windowsConfig.app.windows[0].title).toBe("K Switch");
     expect(cargoToml).toContain('name = "k-switch"');
-    expect(cargoToml).toContain('version = "1.0.0"');
+    expect(cargoToml).toContain('version = "1.0.1+6"');
   });
 
   it("binds the renderer to the Lite-owned theme key", async () => {

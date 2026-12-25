@@ -225,9 +225,7 @@ it("deletes a template without rewriting an already applied provider draft", asy
   // 删除模板后草稿不变
   await openManage();
   fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "common.confirm" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "再次点击删除" }));
   await waitFor(() =>
     expect(listPiHeaderTemplates().templates).toHaveLength(0),
   );
@@ -360,7 +358,8 @@ describe("管理模板弹窗层级（082 同因回归）", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
-    const confirm = await screen.findByRole("dialog", { name: /deleteTitle/i });
-    expect(confirm.className).toContain("z-[110]");
+    expect(
+      screen.getByRole("button", { name: "再次点击删除" }),
+    ).toBeInTheDocument();
   });
 });

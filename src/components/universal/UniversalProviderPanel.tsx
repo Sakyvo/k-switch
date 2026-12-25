@@ -17,11 +17,6 @@ export function UniversalProviderPanel() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProvider, setEditingProvider] =
     useState<UniversalProvider | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<{
-    open: boolean;
-    id: string;
-    name: string;
-  }>({ open: false, id: "", name: "" });
   const [syncConfirm, setSyncConfirm] = useState<{
     open: boolean;
     id: string;
@@ -110,26 +105,25 @@ export function UniversalProviderPanel() {
   );
 
   // 删除供应商
-  const handleDelete = useCallback(async () => {
-    if (!deleteConfirm.id) return;
-
-    try {
-      await universalProvidersApi.delete(deleteConfirm.id);
-      toast.success(
-        t("universalProvider.deleted", { defaultValue: "统一供应商已删除" }),
-      );
-      loadProviders();
-    } catch (error) {
-      console.error("Failed to delete universal provider:", error);
-      toast.error(
-        t("universalProvider.deleteError", {
-          defaultValue: "删除统一供应商失败",
-        }),
-      );
-    } finally {
-      setDeleteConfirm({ open: false, id: "", name: "" });
-    }
-  }, [deleteConfirm.id, loadProviders, t]);
+  const handleDelete = useCallback(
+    async (id: string) => {
+      try {
+        await universalProvidersApi.delete(id);
+        toast.success(
+          t("universalProvider.deleted", { defaultValue: "统一供应商已删除" }),
+        );
+        loadProviders();
+      } catch (error) {
+        console.error("Failed to delete universal provider:", error);
+        toast.error(
+          t("universalProvider.deleteError", {
+            defaultValue: "删除统一供应商失败",
+          }),
+        );
+      }
+    },
+    [loadProviders, t],
+  );
 
   // 同步供应商
   const handleSync = useCallback(async () => {
@@ -204,14 +198,9 @@ export function UniversalProviderPanel() {
   // 打开删除确认
   const handleDeleteClick = useCallback(
     (id: string) => {
-      const provider = providers[id];
-      setDeleteConfirm({
-        open: true,
-        id,
-        name: provider?.name || id,
-      });
+      void handleDelete(id);
     },
-    [providers],
+    [handleDelete],
   );
 
   const providerList = Object.values(providers);
@@ -281,21 +270,6 @@ export function UniversalProviderPanel() {
         onSave={handleSave}
         onSaveAndSync={handleSaveAndSync}
         editingProvider={editingProvider}
-      />
-
-      {/* 删除确认对话框 */}
-      <ConfirmDialog
-        isOpen={deleteConfirm.open}
-        title={t("universalProvider.deleteConfirmTitle", {
-          defaultValue: "删除统一供应商",
-        })}
-        message={t("universalProvider.deleteConfirmDescription", {
-          defaultValue: `确定要删除 "${deleteConfirm.name}" 吗？这将同时删除它在各应用中生成的供应商配置。`,
-          name: deleteConfirm.name,
-        })}
-        confirmText={t("common.delete", { defaultValue: "删除" })}
-        onConfirm={handleDelete}
-        onCancel={() => setDeleteConfirm({ open: false, id: "", name: "" })}
       />
 
       {/* 同步确认对话框 */}

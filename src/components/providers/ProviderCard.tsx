@@ -41,6 +41,7 @@ interface ProviderCardProps {
   onOpenWebsite: (url: string) => void;
   onDuplicate: (provider: Provider) => void;
   onTest?: (provider: Provider) => void;
+  testStatus?: "success" | "failure";
   isTesting?: boolean;
   isProxyRunning: boolean;
   isProxyTakeover?: boolean; // 代理接管模式（Live配置已被接管，切换为热切换）
@@ -134,6 +135,7 @@ export function ProviderCard({
   onOpenWebsite,
   onDuplicate,
   onTest,
+  testStatus,
   isTesting,
   isProxyRunning,
   isProxyTakeover = false,
@@ -387,6 +389,7 @@ export function ProviderCard({
               isCurrent={isCurrent}
               isInConfig={isInConfig}
               isTesting={isTesting}
+              testStatus={testStatus}
               isProxyTakeover={isProxyTakeover}
               isOfficialBlockedByProxy={isOfficialBlockedByProxy}
               isReadOnly={isHermesReadOnly}

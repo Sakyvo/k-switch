@@ -2,18 +2,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ChevronDown, ChevronUp, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { EnvConflict } from "@/types/env";
 import { deleteEnvVars } from "@/lib/api/env";
 import { toast } from "sonner";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 
 interface EnvWarningBannerProps {
   conflicts: EnvConflict[];
@@ -32,7 +25,6 @@ export function EnvWarningBanner({
     new Set(),
   );
   const [isDeleting, setIsDeleting] = useState(false);
-  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
 
   if (conflicts.length === 0) {
     return null;
@@ -59,7 +51,6 @@ export function EnvWarningBanner({
   };
 
   const handleDelete = async () => {
-    setShowConfirmDialog(false);
     setIsDeleting(true);
 
     try {
@@ -219,10 +210,10 @@ export function EnvWarningBanner({
                       {t("env.actions.clearSelection")}
                     </Button>
 
-                    <Button
+                    <ConfirmDeleteButton
                       variant="destructive"
                       size="sm"
-                      onClick={() => setShowConfirmDialog(true)}
+                      onConfirm={() => void handleDelete()}
                       disabled={selectedConflicts.size === 0 || isDeleting}
                       className="gap-1"
                     >
@@ -232,7 +223,7 @@ export function EnvWarningBanner({
                         : t("env.actions.deleteSelected", {
                             count: selectedConflicts.size,
                           })}
-                    </Button>
+                    </ConfirmDeleteButton>
                   </div>
                 </div>
               )}
@@ -240,36 +231,6 @@ export function EnvWarningBanner({
           </div>
         </div>
       </div>
-
-      <Dialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
-        <DialogContent className="max-w-md" zIndex="top">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-destructive" />
-              {t("env.confirm.title")}
-            </DialogTitle>
-            <DialogDescription className="space-y-2">
-              <p>
-                {t("env.confirm.message", { count: selectedConflicts.size })}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {t("env.confirm.backupNotice")}
-              </p>
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowConfirmDialog(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={handleDelete}>
-              {t("env.confirm.confirm")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

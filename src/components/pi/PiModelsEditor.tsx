@@ -36,7 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ModelSelectDialog } from "@/components/common/ModelSelectDialog";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDeleteButton } from "@/components/ConfirmDeleteButton";
 import JsonEditor from "@/components/JsonEditor";
 import { piApi } from "@/lib/api/pi";
 import { mergeHeaders, modelHeaders } from "@/utils/piHeaders";
@@ -170,6 +170,7 @@ function SortableModelRow({
   onDelete,
   onTest,
   testing,
+  testStatus,
   literalNote,
 }: {
   model: ModelRow;
@@ -179,6 +180,7 @@ function SortableModelRow({
   onDelete: () => void;
   onTest: () => void;
   testing: boolean;
+  testStatus?: "success" | "failure";
   literalNote: boolean;
 }) {
   const { t } = useTranslation();
@@ -255,11 +257,11 @@ function SortableModelRow({
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7"
           aria-label={literalNote ? t("pi.test.literalNote") : t("pi.test.run")}
           onClick={onTest}
           disabled={testing}
           title={literalNote ? t("pi.test.literalNote") : t("pi.test.run")}
+          className={`h-7 w-7 ${testStatus === "success" ? "text-emerald-600 dark:text-emerald-400" : testStatus === "failure" ? "text-red-600 dark:text-red-400" : ""}`}
         >
           {testing ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -267,15 +269,15 @@ function SortableModelRow({
             <TestTubeDiagonal className="w-3.5 h-3.5" />
           )}
         </Button>
-        <Button
+        <ConfirmDeleteButton
           variant="ghost"
           size="icon"
           className="h-7 w-7 text-destructive hover:text-destructive"
           aria-label={t("pi.model.delete")}
-          onClick={onDelete}
+          onConfirm={onDelete}
         >
           <Trash2 className="w-3.5 h-3.5" />
-        </Button>
+        </ConfirmDeleteButton>
       </div>
 
       {!expanded && (
@@ -535,12 +537,10 @@ export function PiModelsEditor({
   const [addOpen, setAddOpen] = useState(false);
   const [addId, setAddId] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  const [pendingDeleteIndex, setPendingDeleteIndex] = useState<number | null>(
-    null,
-  );
-  const deletingModel =
-    pendingDeleteIndex !== null ? models[pendingDeleteIndex] : null;
   const [testingIds, setTestingIds] = useState<ReadonlySet<string>>(new Set());
+  const [testStatuses, setTestStatuses] = useState<
+    ReadonlyMap<string, "success" | "failure">
+  >(new Map());
 
   /** 146: 行身份注册表 —— UI 会话内稳定,不持久化 */
   const rowKeyRegistryRef = useRef<RowKeyRegistry>(new WeakMap());
@@ -622,6 +622,11 @@ export function PiModelsEditor({
         headers: mergeHeaders(providerHeaders ?? {}, modelHeaders(m)),
         modelId: id,
       });
+      setTestStatuses((prev) => {
+        const next = new Map(prev);
+        next.set(rowKey, result.success ? "success" : "failure");
+        return next;
+      });
       if (result.success) {
         toast.success(
           t("pi.test.success", {
@@ -633,6 +638,11 @@ export function PiModelsEditor({
         toast.error(`${id}: ${result.message}`);
       }
     } catch (e) {
+      setTestStatuses((prev) => {
+        const next = new Map(prev);
+        next.set(rowKey, "failure");
+        return next;
+      });
       toast.error(`${id}: ${String(e)}`);
     } finally {
       setTestingIds((prev) => {
@@ -728,9 +738,10 @@ export function PiModelsEditor({
                   model={m}
                   rowKey={rowKeys[i]}
                   onPatch={(patch) => patchAt(i, patch)}
-                  onDelete={() => setPendingDeleteIndex(i)}
+                  onDelete={() => onChange(models.filter((_, x) => x !== i))}
                   onTest={() => void handleTest(m)}
                   testing={testingIds.has(rowKeys[i])}
+                  testStatus={testStatuses.get(rowKeys[i])}
                   literalNote={
                     typeof providerApiKey === "string" &&
                     providerApiKey.startsWith("!")
@@ -741,22 +752,6 @@ export function PiModelsEditor({
           </SortableContext>
         </DndContext>
       )}
-
-      <ConfirmDialog
-        isOpen={pendingDeleteIndex !== null}
-        title={t("pi.deleteTitle")}
-        message={t("pi.model.deleteConfirmText", {
-          id: deletingModel ? modelId(deletingModel) : "",
-        })}
-        confirmText={t("common.delete")}
-        zIndex="top"
-        onConfirm={() => {
-          if (pendingDeleteIndex === null) return;
-          onChange(models.filter((_, x) => x !== pendingDeleteIndex));
-          setPendingDeleteIndex(null);
-        }}
-        onCancel={() => setPendingDeleteIndex(null)}
-      />
     </div>
   );
 }
