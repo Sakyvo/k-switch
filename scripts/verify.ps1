@@ -62,8 +62,7 @@ try {
 
     # 7. ignore 规则覆盖 .target
     $gitignore = Get-Content .gitignore -Raw
-    if ($gitignore -notmatch '(?m)^[.]target/?
-?$') { Fail '.gitignore does not ignore .target/' } else { OK '.target ignored' }
+    if ($gitignore -notmatch '(?m)^[.]target/\r?$') { Fail '.gitignore does not ignore .target/' } else { OK '.target ignored' }
 
     # 8. 活跃文档无陈旧命名/路径（历史归档/早批 PRD 除外）
     $stale = git grep -n -I -E 'cc-switch-lite\.exe|ccswitch\.lite|ccswitch-lite' -- .docs/build-output.md package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml flatpak .github/workflows 2>$null

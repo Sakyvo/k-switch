@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 交付本基础版本下第六次内容修订：修正公开发布模式下的 Windows PE 可见版本。
 - `src-tauri/build.rs` 把投影产品版本传给 tauri-winres，使 `public-release` 产物的 PE 字符串 FileVersion/ProductVersion 投影为 `1.0.1`，不再泄漏候选修订号 `+N`；候选模式仍显示 `1.0.1+6`。
 - Windows 数值 DWORD 维持 `1.0.1.0` 的中性尾映射。
+- 以公开正式版 `1.0.1` 发布到 GitHub Release `v1.0.1`：Windows（MSI/Portable）、macOS（DMG/ZIP）、Linux x86_64 与 arm64（AppImage/deb/rpm）资产齐备。
 
 ## K Switch 1.0.1+5 (2026-12-24)
 

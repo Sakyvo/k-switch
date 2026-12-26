@@ -47,7 +47,8 @@ K Switch 的项目可控生成输出统一收敛到根 `.target/`。本文件是
 - Candidate Tauri app metadata/About、Tauri updater `getVersion()`、panic crash log、Codex OAuth `client_version` 和 NSIS bundle filename 使用 `base+revision`；public-release仅投影为基础版本，Tauri config merge override作用于embedded PackageInfo、bundle product metadata与build.rs导出的 `K_SWITCH_PRODUCT_VERSION`。包名/identifier、应用数据目录、上游版本以及release artifact的产品名、平台名不变。
 - Windows PE 可见版本：字符串 FileVersion/ProductVersion 跟随投影产品版本（candidate `base+revision`，public `base`；由 `build.rs` 把投影版本传给 tauri-winres 实现）；数值 DWORD 为三段 `base.X.0`（`1.0.1.0`），两种模式都不含 revision，符合 `K:/Projects/.docs/spec/release-version-modes.md` 的中性尾映射。
 - GitHub Release public tag 应为 `v<baseVersion>` 且必须先与用户指定版本一致；现有公开 release workflow 上传/发布仍需人工授权，禁止本实现触发 tag push 或 workflow publish。candidate installer 与 public installer在 `!delivery/installer/` 并存并保留各自 provenance；新版本 app 仍只有 `!delivery/app/` 一份。
-- revision 沿产品内容演进跨 base prefix 连续；失败构建未形成交付、相同 bytes 重发不增号；同内容 candidate→public 沿用 revision。构建 helper 不按目录/文件计数，不自动 bump、重命名或扫描安装器。详细共同规则及适用性见 `K:/Projects/.docs/spec/release-version-modes.md`。
+- revision 沿产品内容演进跨 base prefix 连续；失败构建未形成交付、相同 bytes 重发不增号；同内容 candidate→public 沿用 revision。
+- 当前交付状态（2026-12-25）：`!delivery/app/k-switch.exe` 为公开 `1.0.1`（来源修订 `+6`，来源指纹 `3d41c133…`，PE 字符串与 NSIS 元数据均为 `1.0.1`）；`!delivery/installer/` 并存候选 `+4`、`+5`、`+6` 与公开 `1.0.1` 安装器；公开 `1.0.1` 已发布为 GitHub Release `v1.0.1`。构建 helper 不按目录/文件计数，不自动 bump、重命名或扫描安装器。详细共同规则及适用性见 `K:/Projects/.docs/spec/release-version-modes.md`。
 
 ## 主形态与 app 入口
 
